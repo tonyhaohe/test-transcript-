@@ -68,8 +68,6 @@ window.DEMO = {
     3: { label: "Meeting 3", date: "2026-12-01" }
   },
 
-  // Time is faked. The demo clock starts here and moves on one minute per action.
-  clockStart: "2026-12-01T14:40",
 
   // Cards already on the board from Meetings 1 and 2, confirmed by their owners.
   board: [
