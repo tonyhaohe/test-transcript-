@@ -442,3 +442,9 @@ main h1:focus { outline: none; }
 .side-note { font-size: 14px; color: var(--grey); margin: 8px 0 0; line-height: 1.5; }
 .card-main .err { color: var(--high); font-size: 14px; font-weight: 600; margin: 14px 0 0; }
 .page-head .head-actions .btn svg { margin-right: 2px; }
+.assign { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.assign label { display: block; font-size: 13px; font-weight: 700; color: var(--grey); margin-bottom: 6px; }
+.assign-row { display: flex; gap: 8px; }
+.assign-row select { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: #fff; font-size: 14px; }
+.assign-row select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, .18); }
+.assign .help { font-size: 12.5px; color: var(--muted); margin-top: 6px; }

@@ -764,7 +764,7 @@
       '<dl class="facts"><dt>Priority</dt><dd>' + pchip(c.priority) + (c.suggested ? '<span class="reason">Suggested: ' + esc(c.suggested.reason) + "</span>" : "") + "</dd>" +
       "<dt>Due</dt><dd><b>" + esc(fmtDate(c.due)) + "</b></dd>" + checkToggle(c, false) + "</dl>" +
       quoteBlock(c) +
-      '<div class="ask"><p>' + (c.meeting ? "Assigned to you from this meeting." : "Assigned to you by " + esc(mname(c.addedBy)) + ".") + " Will you do it?</p><div class=\"btns\">" +
+      '<div class="ask"><p>' + (c.assignedBy ? "Assigned to you by " + esc(mname(c.assignedBy)) + "." : c.meeting ? "Assigned to you from this meeting." : "Assigned to you by " + esc(mname(c.addedBy)) + ".") + " Will you do it?</p><div class=\"btns\">" +
       '<button class="btn btn-primary" data-act="yes" data-id="' + esc(c.id) + '">' + I.check(18) + "Yes</button>" +
       '<button class="btn" data-act="edit-draft" data-id="' + esc(c.id) + '">' + I.edit + "Edit</button>" +
       '<button class="btn" data-act="follow" data-id="' + esc(c.id) + '">Follow up</button>' +
@@ -800,9 +800,9 @@
   }
 
   /* ---------------- screen 1b: new card, added by hand ---------------- */
-  function ownerHelp(id) {
+  function ownerHelp(id, mode) {
     if (!id) return "It goes on the board as Needs an owner, for someone to take on.";
-    if (id === state.viewer) return "It goes straight on the board as yours.";
+    if (id === state.viewer) return mode === "assign" ? "It becomes yours straight away." : "It goes straight on the board as yours.";
     return mname(id) + " is asked to confirm it on Your cards first, like a card from a meeting.";
   }
   function newCardScreen() {
@@ -867,6 +867,33 @@
       : '<p class="verdict-line miss">This part seems missing: ' + esc(c.check.text) + (c.override ? " Marked done anyway." : "") + "</p>") : "";
     return '<section><div class="section-label">Evidence</div><ul class="ev-list">' + items + "</ul>" + res + "</section>";
   }
+  // Anyone can give a "Needs an owner" card to a member (open point 2, decided 3 Dec).
+  function assignForm(c) {
+    var me = state.viewer;
+    var opts = D.members.map(function (m) {
+      return '<option value="' + m.id + '"' + (m.id === me ? " selected" : "") + ">" + esc(m.name) + (m.id === me ? " (you)" : "") + "</option>";
+    }).join("");
+    return '<form class="assign" data-form="assign" data-id="' + esc(c.id) + '"><label for="f-owner">Give it to</label>' +
+      '<div class="assign-row"><select id="f-owner" name="owner" data-mode="assign">' + opts + '</select><button type="submit" class="btn btn-primary btn-sm">Assign</button></div>' +
+      '<div class="help" data-owner-help aria-live="polite">' + esc(ownerHelp(me, "assign")) + "</div></form>";
+  }
+  function assignOwner(c, ownerId) {
+    if (!c || c.status !== "needs-owner" || !member(ownerId)) return;
+    var at = tick(), me = state.viewer;
+    c.owner = ownerId; c.draftOwner = ownerId;
+    if (ownerId === me) {
+      c.status = "confirmed"; c.assignedBy = null;
+      c.history.push(hist(at, "Taken by " + mname(me), me, "By hand"));
+      save(); setFlash(c.id); render();
+      toast("You own this card now: " + esc(c.title));
+    } else {
+      // Like any card given to someone: they confirm it first, with the usual reminder (Q7, Q12).
+      c.status = "draft"; c.waiting = false; c.draftedClock = state.clock; c.assignedBy = me;
+      c.history.push(hist(at, "Given to " + mname(ownerId) + " by " + mname(me) + ", to confirm", me, "By hand"));
+      save(); go("#/board");
+      toast("Sent to " + esc(mname(ownerId)) + " to confirm: " + esc(c.title));
+    }
+  }
   function cardScreen(id, sub) {
     var c = cardById(id);
     if (!c || !onBoard(c)) return notOnBoard();
@@ -883,10 +910,9 @@
       actions += '<a class="btn btn-primary" href="#/card/' + esc(c.id) + '/edit">' + I.edit + "Edit</a>";
     }
     if (waiting && c.owner === state.viewer) actions += '<a class="btn btn-primary" href="#/cards">Confirm in Your cards</a>';
-    if (c.status === "needs-owner" && SW.takeNeedsOwner) actions += '<button class="btn btn-primary" data-act="take" data-id="' + esc(c.id) + '">I\'ll take it</button>';
     var head = '<div class="page-head"><div>' + crumbs + "<h1>Card</h1></div>" + (actions ? '<div class="head-actions">' + actions + "</div>" : "") + "</div>";
     var ownerRow = c.status === "needs-owner"
-      ? '<div class="v"><span class="chip needs">Needs an owner</span></div><div class="reason" style="margin-top:6px">' + (c.followedBy ? "Followed up by " + esc(mname(c.followedBy)) : c.meeting ? "Nobody took it on in the meeting" : "Added by " + esc(mname(c.addedBy)) + " with no owner") + "</div>"
+      ? '<div class="v"><span class="chip needs">Needs an owner</span></div><div class="reason" style="margin-top:6px">' + (c.followedBy ? "Followed up by " + esc(mname(c.followedBy)) : c.meeting ? "Nobody took it on in the meeting" : "Added by " + esc(mname(c.addedBy)) + " with no owner") + "</div>" + assignForm(c)
       : waiting ? '<div class="v">' + owner(c.owner, "lg") + '</div><div class="v" style="margin-top:8px"><span class="chip waiting">Waiting for ' + esc(mname(c.owner)) + "</span></div>"
       : '<div class="v">' + owner(c.owner, "lg") + "</div>";
     var sugg = c.suggested && c.suggested.priority !== c.priority ? '<span class="reason">Suggested ' + esc(c.suggested.priority) + "</span>" : "";
@@ -981,7 +1007,7 @@
     state.cards.forEach(function (c) {
       // Someone else's draft is private until it shows on the board as Waiting (Q12).
       // (Whoever added a card by hand for someone else can see it, as they made it.)
-      if (c.status === "draft" && !c.waiting && c.owner !== state.viewer && c.addedBy !== state.viewer) return;
+      if (c.status === "draft" && !c.waiting && c.owner !== state.viewer && c.addedBy !== state.viewer && c.assignedBy !== state.viewer) return;
       c.history.forEach(function (h, i) { rows.push({ c: c, h: h, i: i }); });
     });
     rows.sort(function (a, b) { return a.h.at < b.h.at ? 1 : a.h.at > b.h.at ? -1 : (b.i - a.i); });
@@ -1239,14 +1265,6 @@
           toast("On the board as Needs an owner: " + esc(c.title));
         });
         break;
-      case "take":
-        if (!c || c.status !== "needs-owner") break;
-        var att = tick();
-        c.status = "confirmed"; c.owner = state.viewer;
-        c.history.push(hist(att, "Taken: now owned by " + mname(state.viewer), state.viewer, "By hand"));
-        save(); render();
-        toast("You own this card now: " + esc(c.title));
-        break;
       case "quick-done":
         if (!c || c.stage === "done" || c.owner !== state.viewer) break;
         markDone(c, "quick"); save(); setFlash(c.id); render();
@@ -1319,6 +1337,7 @@
       return;
     }
     var vals = readForm(form);
+    if (kind === "assign") { assignOwner(c, form.elements.owner.value); return; }
     if (kind === "new") {
       if (!vals.title) { ui.newErr = "Give the card a title."; render(); restoreFocus("#f-title"); return; }
       addCard(vals, form.elements.owner.value);
@@ -1344,7 +1363,7 @@
     var act = ev.target.getAttribute("data-act");
     if (ev.target.id === "f-owner") {
       var oh = document.querySelector("[data-owner-help]");
-      if (oh) oh.textContent = ownerHelp(ev.target.value);
+      if (oh) oh.textContent = ownerHelp(ev.target.value, ev.target.getAttribute("data-mode"));
       return;
     }
     if (act === "spk-member") {
