@@ -1,7 +1,7 @@
 /*
-  The demo script. Everything a tester sees that would come from a real
-  microphone, transcription service or AI model is written here by hand, so
-  every tester gets exactly the same meeting and the same draft cards
+  The demo script and the settings. The scripted meeting below is what the
+  "demo" transcriber plays (and what "Play the example meeting" plays in live
+  mode): every tester gets exactly the same meeting and the same draft cards
   (decision Q4). All content is invented: the team, people, tasks and words.
 
   Change this file to change the demo. app.js only reads it.
@@ -28,10 +28,30 @@ window.DEMO = {
      takeNeedsOwner: how someone takes a "Needs an owner" card (Q11 left
        this open).
        false (default): nobody can take it in the demo.
-       true:  the card view shows an "I'll take it" button to everyone.  */
+       true:  the card view shows an "I'll take it" button to everyone.
+     transcriber: where Record transcript gets its meeting from.
+       "live" (default): the laptop microphone. Speech is written out and
+                  voices are grouped in the browser (transcribe.js), people
+                  say who is who, then Claude drafts the cards (server.py,
+                  needs an API key). The scripted meeting below can still be
+                  played from the Record screen.
+       "demo":    only the scripted meeting below, the same for every tester
+                  (decision Q4). Works by double-clicking index.html.      */
   SWITCHES: {
     checkRule: "priority",
-    takeNeedsOwner: false
+    takeNeedsOwner: false,
+    transcriber: "live"
+  },
+
+  /* Settings for live recording. The two models are open and free; they
+     download once from Hugging Face, then stay in the browser.
+     voiceThreshold: how alike two bits of speech must sound (0 to 1) to be
+       the same speaker. Higher splits one person into several speakers
+       (easy to fix on Who is who?); lower merges different people.      */
+  LIVE: {
+    asrModel: "onnx-community/moonshine-base-ONNX",
+    voiceModel: "Xenova/wavlm-base-plus-sv",
+    voiceThreshold: 0.82
   },
 
   team: "Library study-space survey",

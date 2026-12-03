@@ -2,8 +2,12 @@
   Hi-fi prototype app. Plain JavaScript, no build step, no network.
   Screens: Board, Record transcript (with Upload a transcript), Your cards,
   Card (with Edit, past versions and Restore, and Mark done), Change history.
-  All meeting, drafting and check output comes from data.js (decision Q4).
-  The product name and the undecided switches live in data.js too.
+  With SWITCHES.transcriber "live" (default), Record transcript uses the real
+  microphone (transcribe.js), groups voices into speakers, asks who is who,
+  and has Claude draft the cards through server.py. With "demo", the
+  meeting and drafts are scripted in data.js (decision Q4), as before.
+  Evidence check results stay scripted. The product name and the undecided
+  switches live in data.js.
 */
 (function () {
   "use strict";
@@ -18,6 +22,9 @@
   var FIELDS = ["title", "desc", "due", "priority", "stage", "checkWhenDone"];
   var DAY = 24 * 60;
   var FLAG_RULE = SW.checkRule === "flag";
+  var LIVE = SW.transcriber !== "demo";
+  var SPEAKER_COLOURS = ["#475467", "#0E7490", "#9333EA", "#B45309", "#15803D", "#BE185D", "#1D4ED8", "#4D7C0F"];
+  if (window.Transcriber) window.Transcriber.configure(D.LIVE || {});
 
   /* ---------------- helpers ---------------- */
   function esc(s) {
@@ -69,8 +76,10 @@
       else if (b.stage === "doing") c.history.push(hist(b.confirmedAt.slice(0, 10) + "T18:30", "Moved to In progress", b.owner, "By hand"));
       return c;
     });
-    return { v: 2, viewer: D.startViewer, clock: 0, rec: { status: "idle", source: null, heard: 0 }, cards: cards };
+    return { v: 2, viewer: D.startViewer, clock: 0, meetings: {}, rec: idleRec(3), cards: cards };
   }
+  // A meeting not yet recorded. Live meetings keep their lines and speakers here.
+  function idleRec(n) { return { status: "idle", source: null, heard: 0, meeting: n, mode: LIVE ? "live" : "demo", lines: [], speakers: [] }; }
   function load() {
     try {
       var raw = window.localStorage.getItem(STORE_KEY);
@@ -78,7 +87,16 @@
         var s = JSON.parse(raw);
         if (s && s.v === 2) {
           // A reload during playback cannot resume the scripted audio: start that meeting again.
-          if (s.rec.status === "recording" || s.rec.status === "making") s.rec = { status: "idle", source: null, heard: 0 };
+          // A live recording cannot resume after a reload either; a meeting being
+          // drafted goes back to Who is who, with its transcript kept.
+          var n = s.rec.meeting || 3;
+          if (s.rec.mode === "live") {
+            if (s.rec.status === "making") s.rec.status = "naming";
+            else if (s.rec.status === "loading" || s.rec.status === "recording" || s.rec.status === "stopping") s.rec = idleRec(n);
+          } else if (s.rec.status === "recording" || s.rec.status === "making") s.rec = idleRec(n);
+          if (!s.rec.meeting) s.rec.meeting = n;
+          if (!s.rec.mode) s.rec.mode = "demo";
+          if (!s.meetings) s.meetings = {};
           return s;
         }
       }
@@ -100,6 +118,11 @@
   function myDrafts() { return state.cards.filter(function (c) { return c.status === "draft" && c.owner === state.viewer; }); }
   function lineById(id) { for (var i = 0; i < D.transcript.length; i++) if (D.transcript[i].id === id) return D.transcript[i]; return null; }
   function draftReady(d, heard) { return Math.max.apply(null, d.lines) <= heard; }
+  // Meetings: the scripted ones in data.js, plus any recorded live.
+  function mtg(n) { return (state.meetings && state.meetings[n]) || D.meetings[n] || { label: "Meeting " + n, date: now().slice(0, 10) }; }
+  function curNo() { return state.rec.meeting || 3; }
+  function cur() { return mtg(curNo()); }
+  function isLive() { return state.rec.mode === "live"; }
   function onBoard(c) { return c.status === "confirmed" || c.status === "needs-owner" || (c.status === "draft" && c.waiting); }
 
   /* ---------------- icons (decorative) ---------------- */
@@ -157,7 +180,7 @@
           return '<button role="menuitemradio" aria-checked="' + on + '" data-act="viewer" data-id="' + m.id + '">' + avatar(m.id, "sm") + esc(m.name) + (on ? '<span class="tick">' + I.check(16) + "</span>" : "") + "</button>";
         }).join("") +
         '<hr><div class="menu-label">Demo time: ' + esc(fmtStamp(now())) + "</div>" +
-        (state.rec.status === "done" ? '<button class="menu-reset" role="menuitem" data-act="next-day">Next day (skip 24 hours)</button>' : '<div class="menu-note">Next day appears once Meeting 3 is in.</div>') +
+        (state.rec.status === "done" || state.cards.some(function (c) { return c.fromMeeting; }) ? '<button class="menu-reset" role="menuitem" data-act="next-day">Next day (skip 24 hours)</button>' : '<div class="menu-note">Next day appears once a meeting is in.</div>') +
         '<button class="menu-reset" role="menuitem" data-act="ask-reset">Reset demo</button></div>';
     }
     return '<header class="topbar">' +
@@ -183,7 +206,7 @@
     var n = list.length, cards = n === 1 ? "1 card" : n + " cards";
     var msg = waiting
       ? (waiting === n ? (n === 1 ? "This card has" : "These cards have") : waiting + " of these cards have") + " waited more than 24 hours, so the board now shows " + (waiting === 1 ? "it" : "them") + " as Waiting for " + esc(mname(state.viewer)) + "."
-      : cards + " from " + esc(D.meetings[3].label) + " " + (n === 1 ? "waits" : "wait") + " for you. Not confirmed by " + esc(deadline) + ", " + (n === 1 ? "it shows" : "they show") + " on the board as Waiting for " + esc(mname(state.viewer)) + ".";
+      : cards + " from " + esc(mtg(list[0].meeting).label) + " " + (n === 1 ? "waits" : "wait") + " for you. Not confirmed by " + esc(deadline) + ", " + (n === 1 ? "it shows" : "they show") + " on the board as Waiting for " + esc(mname(state.viewer)) + ".";
     return '<div class="notice' + (waiting ? " late" : "") + '" role="status"><span class="ic">' + I.bell + '</span><div><b>Only you see this.</b> ' + msg + "</div>" +
       (where === "board" ? '<a class="btn btn-sm" href="#/cards">Confirm your cards</a>' : "") + "</div>";
   }
@@ -210,7 +233,7 @@
     var who = needs ? '<span class="chip needs">Needs an owner</span>'
       : waiting ? '<span class="chip waiting">Waiting for ' + esc(mname(c.owner)) + "</span>"
       : owner(c.owner);
-    var right = c.stage === "done" ? doneChip(c) : '<span class="tile-meta">' + esc(D.meetings[c.meeting].label) + "</span>";
+    var right = c.stage === "done" ? doneChip(c) : '<span class="tile-meta">' + esc(mtg(c.meeting).label) + "</span>";
     // Only the owner can drag their own card (Q13: only the owner edits).
     var drag = canDrag(c) ? ' draggable="true" data-drag="' + esc(c.id) + '" title="Drag to another column to move it"' : ' draggable="false"';
     return '<a class="tile' + (canDrag(c) ? " can-drag" : "") + (c.stage === "done" ? " is-done" : "") + (needs ? " is-needs" : "") + (waiting ? " is-waiting" : "") + (ui.flash === c.id ? " flash" : "") + '" href="#/card/' + esc(c.id) + '"' + drag + ">" +
@@ -221,6 +244,7 @@
 
   /* ---------------- screen 2: record transcript ---------------- */
   function meetingClock() {
+    if (isLive()) return window.Transcriber ? Transcriber.clock(Transcriber.elapsed()) : "00:00";
     // The scripted meeting (14:20 to about 14:38) plays back in about 38 seconds.
     // The clock is interpolated between the transcript's own time stamps, so it never runs ahead of them.
     var e = state.rec.status === "recording" ? (Date.now() - state.rec.startedAt) / 1000 : (state.rec.heard ? D.meetingEndAt : 0);
@@ -239,8 +263,9 @@
   function readyDrafts() { var h = state.rec.heard; return D.drafts.filter(function (d) { return draftReady(d, h); }); }
 
   function recordScreen() {
+    if (isLive()) return liveScreen();
     var r = state.rec;
-    var head = '<div class="page-head"><div><h1>Record transcript</h1><p class="sub">' + esc(D.meetings[3].label) + " · " + esc(fmtDate(D.meetings[3].date)) + "</p></div></div>";
+    var head = '<div class="page-head"><div><h1>Record transcript</h1><p class="sub">' + esc(cur().label) + " · " + esc(fmtDate(cur().date)) + "</p></div></div>";
     if (r.status === "idle") {
       return head + '<div class="panel rec-start">' +
         '<div class="mic-ring"><span>' + I.mic(34) + "</span></div>" +
@@ -254,20 +279,21 @@
       return head + '<div class="panel making"><div class="spinner" aria-hidden="true"></div><h2>Making cards</h2><p>Sending each owner only their own cards to confirm.</p></div>';
     }
     var lines = heardLines();
-    var drafts = r.status === "done" ? state.cards.filter(function (c) { return c.meeting === 3 && c.fromMeeting; }) : readyDrafts();
+    var drafts = r.status === "done" ? state.cards.filter(function (c) { return c.meeting === curNo() && c.fromMeeting; }) : readyDrafts();
     var bar;
     if (r.status === "recording") {
       bar = '<div class="panel rec-bar"><span class="rec-live"><span class="rec-dot"></span>Recording</span><span class="rec-time" data-rec-clock>' + esc(meetingClock()) + "</span>" +
         '<span class="meta">This laptop\'s microphone</span><span class="spacer"></span>' +
         '<button class="btn btn-rec" data-act="rec-stop">' + I.stop + "Stop and make cards</button></div>";
     } else {
-      var owners = {}; state.cards.forEach(function (c) { if (c.meeting === 3 && c.fromMeeting) owners[c.draftOwner] = 1; });
+      var owners = {}; state.cards.forEach(function (c) { if (c.meeting === curNo() && c.fromMeeting) owners[c.draftOwner] = 1; });
       var mine = myDrafts().length;
-      bar = '<div class="panel summary"><span class="ic">' + I.check(24) + "</span><div><h2>" + esc(D.meetings[3].label) + " is in</h2><p>" +
+      bar = '<div class="panel summary"><span class="ic">' + I.check(24) + "</span><div><h2>" + esc(cur().label) + " is in</h2><p>" +
         (r.source === "upload" ? "From an uploaded transcript. " : "Recorded on this laptop. ") +
         drafts.length + " cards drafted for " + Object.keys(owners).length + " people. Each owner confirms their own.</p></div><span class=\"spacer\"></span>" +
         (mine ? '<a class="btn btn-primary" href="#/cards">Confirm your cards (' + mine + ")</a>" : '<a class="btn" href="#/board">Go to the board</a>') + "</div>" +
-        '<p class="demo-note">This demo has one scripted meeting. To record it again, choose Reset demo in the Viewing as menu.</p>';
+        (LIVE ? '<p class="demo-note">That was the example meeting. <button class="linkish" data-act="rec-new">Record a real meeting</button>, or choose Reset demo in the Viewing as menu to play it again.</p>'
+          : '<p class="demo-note">This demo has one scripted meeting. To record it again, choose Reset demo in the Viewing as menu.</p>');
     }
     var newFrom = ui.lastHeard;
     var lineHtml = lines.map(function (l) {
@@ -299,17 +325,18 @@
   }
   function uploadScreen() {
     if (state.rec.status !== "idle") return recordScreen();
+    if (isLive() && !liveReady()) return '<div class="page-head"><div><h1>Upload a transcript</h1></div></div><div class="panel rec-start"><h2>Start the app with server.py to upload</h2><p>Cards are drafted by Claude through server.py. In this folder run <code>python3 server.py</code>, then open <b>http://localhost:8000</b>.</p></div>';
     if (ui.uploadText === null) ui.uploadText = sampleTranscript();
-    return '<div class="page-head"><div><div class="crumbs"><a href="#/record">Record transcript</a><span>›</span><span>Upload</span></div><h1>Upload a transcript</h1><p class="sub">' + esc(D.meetings[3].label) + " · " + esc(fmtDate(D.meetings[3].date)) + "</p></div></div>" +
+    return '<div class="page-head"><div><div class="crumbs"><a href="#/record">Record transcript</a><span>›</span><span>Upload</span></div><h1>Upload a transcript</h1><p class="sub">' + esc(cur().label) + " · " + esc(fmtDate(cur().date)) + "</p></div></div>" +
       '<div class="panel upload"><p class="hint">Paste a transcript from another tool, or choose a text file. Each line needs the speaker\'s name, so cards go to the right person.</p>' +
       '<label class="sr-only" for="up-text">Transcript</label><textarea id="up-text" spellcheck="false">' + esc(ui.uploadText) + "</textarea>" +
       '<div class="row"><button type="button" class="btn" data-act="pick-file">' + I.upload + 'Choose a file</button><input id="up-file" class="sr-only" tabindex="-1" aria-hidden="true" type="file" accept=".txt,.vtt,.srt,text/plain" data-act="up-file">' +
       '<span class="spacer" style="flex:1"></span>' + (ui.uploadErr ? '<span class="err" role="alert">' + esc(ui.uploadErr) + "</span>" : "") +
-      '<a class="btn" href="#/record">Cancel</a><button class="btn btn-primary" data-act="up-go">Make cards</button></div></div>';
+      '<a class="btn" href="#/record">Cancel</a><button class="btn btn-primary" data-act="up-go">' + (isLive() ? "Continue" : "Make cards") + "</button></div>" + (isLive() ? aiNote() : "") + "</div>";
   }
 
   function startRecording() {
-    state.rec = { status: "recording", source: "record", heard: 0, startedAt: Date.now() };
+    state.rec = { status: "recording", source: "record", heard: 0, startedAt: Date.now(), meeting: 3, mode: "demo", lines: [], speakers: [] };
     ui.lastHeard = 0; ui.lastDrafts = 0;
     save();
     runTimer();
@@ -338,12 +365,12 @@
   }
   function stopRecording(source) {
     clearInterval(recTimer);
-    if (source === "upload") state.rec = { status: "making", source: "upload", heard: D.transcript.length };
+    if (source === "upload") state.rec = { status: "making", source: "upload", heard: D.transcript.length, meeting: 3, mode: "demo", lines: [], speakers: [] };
     else { state.rec.status = "making"; }
     render();
     setTimeout(function () {
       var at = tick();
-      var label = D.meetings[3].label;
+      var label = cur().label;
       readyDrafts().forEach(function (d) {
         var c = {
           id: d.id, title: d.title, desc: d.desc, due: d.due, priority: d.priority, stage: "todo",
@@ -363,6 +390,310 @@
     }, 1600);
   }
 
+  /* ---------------- live recording: transcribe.js and server.py ---------------- */
+  var health = null; // what server.py says: { ok, ai }, or { ok: false } if it cannot be reached
+  function liveReady() { return !!(window.Transcriber && Transcriber.supported()); }
+  function checkHealth() {
+    if (!LIVE || !liveReady()) return;
+    fetch("api/health", { cache: "no-store" })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { health = j; }, function () { health = { ok: false }; })
+      .then(function () { var n = route().name; if ((n === "record" || n === "upload") && state.rec.status === "idle") render(); });
+  }
+  function spkName(i) { var s = state.rec.speakers[i]; return s && s.name ? s.name : "Speaker " + (i + 1); }
+  function spkChip(i) {
+    return '<span class="spk"><span class="spk-dot" style="background:' + SPEAKER_COLOURS[i % SPEAKER_COLOURS.length] + '" aria-hidden="true">' + (i + 1) + "</span>" + esc(spkName(i)) + "</span>";
+  }
+  // Who a line is from once people have said who is who.
+  function lineMember(l) { var s = state.rec.speakers[l.spk]; return s && s.member && s.member !== "other" ? s.member : null; }
+  function busyText() {
+    var b = window.Transcriber ? Transcriber.busy() : 0;
+    return b ? "Writing up what was just said…" : "This laptop's microphone";
+  }
+  function loadText() {
+    return "Downloading the speech models" + (ui.loadMb ? ": " + (ui.loadPct || 0) + "% of " + ui.loadMb + " MB" : "…");
+  }
+  function waitPanel(title, text) {
+    return '<div class="panel making" role="status"><div class="spinner" aria-hidden="true"></div><h2>' + esc(title) + "</h2><p>" + esc(text) + "</p></div>";
+  }
+  function aiNote() {
+    if (!health) return "";
+    if (health.ok === false) return '<p class="warn-line">Could not reach server.py. Check it is still running in its window.</p>';
+    if (!health.ai) return '<p class="warn-line">Card drafting is off: there is no API key. Put it in a file called .env next to server.py and restart it (see the README). You can still record.</p>';
+    return "";
+  }
+  // The scripted meeting is offered only where it fits: Meeting 3, not yet recorded.
+  function demoOffer() {
+    var used = state.cards.some(function (c) { return c.meeting === 3 && c.fromMeeting; });
+    return curNo() === 3 && !used ? '<div class="alt">Or <button class="linkish" data-act="rec-demo">play the example meeting</button> instead (scripted, the same for every tester).</div>' : "";
+  }
+
+  function liveScreen() {
+    var r = state.rec;
+    var head = '<div class="page-head"><div><h1>' + (r.status === "naming" ? "Who is who?" : "Record transcript") + '</h1><p class="sub">' + esc(cur().label) + " · " + esc(fmtDate(cur().date)) + "</p></div></div>";
+    if (r.status === "idle") return head + liveStart();
+    if (r.status === "loading") {
+      return head + '<div class="panel making" role="status"><div class="spinner" aria-hidden="true"></div><h2>Getting ready</h2><p data-load-text>' + esc(loadText()) + "</p>" +
+        '<div class="load-bar" aria-hidden="true"><span data-load-bar style="width:' + (ui.loadPct || 0) + '%"></span></div>' +
+        '<p class="fine">This happens once. After that the models stay in this browser and start in a few seconds.</p><button class="btn" data-act="live-cancel">Cancel</button></div>';
+    }
+    if (r.status === "stopping") return head + waitPanel("Finishing the transcript", "Writing up the last words, then grouping the voices again using the whole meeting.");
+    if (r.status === "making") return head + waitPanel("Making cards", "Claude is reading the transcript and drafting cards for whoever said they would do something.");
+    if (r.status === "naming") return head + namingScreen();
+    return head + (r.status === "recording" ? liveRecording() : liveDone());
+  }
+
+  function liveStart() {
+    var r = state.rec;
+    var err = r.error ? '<p class="err" role="alert">' + esc(r.error) + "</p>" : "";
+    var ring = '<div class="mic-ring"><span>' + I.mic(34) + "</span></div>";
+    if (!liveReady()) {
+      return '<div class="panel rec-start">' + ring + "<h2>Start the app with server.py to record</h2>" +
+        "<p>Live recording and card drafting need the app opened through server.py. In this folder run <code>python3 server.py</code> (on Windows <code>py server.py</code>), then open <b>http://localhost:8000</b>. The README has the details.</p>" +
+        demoOffer() + "</div>";
+    }
+    return '<div class="panel rec-start">' + ring + "<h2>Record this meeting</h2>" +
+      "<p>Uses this laptop's microphone, for a meeting in the room. Voices are told apart as you talk. When you stop, you say who is who, then cards are drafted for whoever said they would do something. Each owner confirms their own cards.</p>" +
+      err + aiNote() +
+      '<button class="btn btn-primary btn-lg" data-act="rec-start">' + I.mic(20) + "Record transcript</button>" +
+      '<p class="fine rec-fine">The first time, the speech models download (a few hundred MB). The sound never leaves this laptop; only the written transcript is sent to Claude to draft the cards.</p>' +
+      '<div class="alt">Already have a transcript from another tool? <a href="#/upload">Upload a transcript</a></div>' + demoOffer() + "</div>";
+  }
+
+  function liveRecording() {
+    var r = state.rec, counts = {};
+    r.lines.forEach(function (l) { counts[l.spk] = (counts[l.spk] || 0) + 1; });
+    var bar = '<div class="panel rec-bar"><span class="rec-live"><span class="rec-dot"></span>Recording</span><span class="rec-time" data-rec-clock>' + esc(meetingClock()) + "</span>" +
+      '<span class="meter" title="Microphone level" aria-hidden="true"><span data-level></span></span><span class="meta" data-busy>' + esc(busyText()) + '</span><span class="spacer"></span>' +
+      '<button class="btn btn-rec" data-act="live-stop">' + I.stop + "Stop recording</button></div>";
+    var newFrom = ui.lastHeard;
+    var lineHtml = r.lines.map(function (l) {
+      return '<li class="line' + (l.id > newFrom ? " new" : "") + '"><time>' + esc(l.time) + '</time><span class="who">' + spkChip(l.spk) + "</span><span>" + esc(l.text) + "</span></li>";
+    }).join("");
+    ui.lastHeard = r.lines.length ? r.lines[r.lines.length - 1].id : 0;
+    var voices = Object.keys(counts).map(Number).sort(function (a, b) { return a - b; }).map(function (i) {
+      return '<div class="draft-row">' + spkChip(i) + '<span class="spacer"></span><span class="muted">' + counts[i] + (counts[i] === 1 ? " line" : " lines") + "</span></div>";
+    }).join("") || '<div class="empty-pane">Each new voice appears here as Speaker 1, Speaker 2 and so on.</div>';
+    return bar + '<div class="rec-layout">' +
+      '<section class="panel pane" aria-label="Transcript"><div class="pane-head"><h2>Transcript</h2><span>' + r.lines.length + ' lines</span></div><ol class="lines" aria-live="polite">' + lineHtml + "</ol>" +
+      '<div class="listening"><span class="dots"><span></span><span></span><span></span></span>Listening</div></section>' +
+      '<section class="panel pane" aria-label="Voices heard"><div class="pane-head"><h2>Voices heard</h2><span>' + Object.keys(counts).length + "</span></div>" + voices +
+      '<p class="fine">Grouped by how each voice sounds. When you stop, you say who each speaker is, and cards are drafted.</p></section></div>';
+  }
+
+  function namingScreen() {
+    var r = state.rec, counts = {};
+    r.lines.forEach(function (l) { counts[l.spk] = (counts[l.spk] || 0) + 1; });
+    var spks = Object.keys(counts).map(Number).sort(function (a, b) { return a - b; });
+    var memberOpts = function (sel) {
+      return '<option value="">Choose…</option>' + D.members.map(function (m) {
+        return '<option value="' + m.id + '"' + (sel === m.id ? " selected" : "") + ">" + esc(m.name) + "</option>";
+      }).join("") + '<option value="other"' + (sel === "other" ? " selected" : "") + ">Someone else (not on the team)</option>";
+    };
+    var cards = spks.map(function (i) {
+      var mine = r.lines.filter(function (l) { return l.spk === i; });
+      // The longest line is the easiest to recognise someone by.
+      var sample = mine.slice().sort(function (a, b) { return b.text.length - a.text.length; })[0];
+      var play = r.source !== "upload" && window.Transcriber && Transcriber.canPlay(sample.id)
+        ? '<button class="btn btn-sm" data-act="play" data-id="' + sample.id + '">Play this line</button>' : "";
+      return '<div class="panel spk-card"><div class="spk-top">' + spkChip(i) + '<span class="muted">' + counts[i] + (counts[i] === 1 ? " line" : " lines") + "</span></div>" +
+        '<p class="spk-sample">“' + esc(sample.text) + "”</p>" + play +
+        '<div class="field"><label for="spk-' + i + '">Who is this?</label><select id="spk-' + i + '" data-act="spk-member" data-spk="' + i + '">' + memberOpts(r.speakers[i] && r.speakers[i].member) + "</select></div></div>";
+    }).join("");
+    var spkOpts = function (sel) {
+      return spks.map(function (i) { return '<option value="' + i + '"' + (sel === i ? " selected" : "") + ">" + esc(spkName(i)) + "</option>"; }).join("");
+    };
+    var lines = r.lines.map(function (l) {
+      return '<li class="line"><time>' + esc(l.time) + '</time><span class="who"><label class="sr-only" for="ls-' + l.id + '">Speaker of the line at ' + esc(l.time) + "</label>" +
+        '<select id="ls-' + l.id + '" class="line-spk" data-act="line-spk" data-id="' + l.id + '">' + spkOpts(l.spk) + "</select></span><span>" + esc(l.text) + "</span></li>";
+    }).join("");
+    var intro = r.source === "upload"
+      ? "Match each name in the transcript to a team member. Cards can only be given to team members."
+      : "Voices were grouped by how they sound, so check them. Say who each speaker is. If two speakers are the same person, choose the same name for both. If a line is in the wrong group, change it in the transcript.";
+    var err = ui.namingErr || r.error;
+    return '<p class="naming-intro">' + esc(intro) + "</p>" +
+      '<div class="spk-grid">' + cards + "</div>" +
+      '<div class="panel naming-actions">' + (err ? '<p class="err" role="alert">' + esc(err) + "</p>" : "") + aiNote() +
+      '<div class="form-actions"><button class="btn btn-primary" data-act="live-make">Make cards</button><button class="btn" data-act="ask-discard">Discard this meeting</button></div></div>' +
+      '<section class="panel pane" aria-label="Transcript"><div class="pane-head"><h2>Transcript</h2><span>' + r.lines.length + ' lines</span></div><ol class="lines naming-lines">' + lines + "</ol></section>";
+  }
+
+  function liveDone() {
+    var r = state.rec;
+    var drafts = state.cards.filter(function (c) { return c.meeting === curNo() && c.fromMeeting; });
+    var owners = {}; drafts.forEach(function (c) { if (c.draftOwner) owners[c.draftOwner] = 1; });
+    var mine = myDrafts().length, people = Object.keys(owners).length;
+    var bar = '<div class="panel summary"><span class="ic">' + I.check(24) + "</span><div><h2>" + esc(cur().label) + " is in</h2><p>" +
+      (r.source === "upload" ? "From an uploaded transcript. " : "Recorded on this laptop. ") +
+      (drafts.length ? drafts.length + (drafts.length === 1 ? " card" : " cards") + " drafted" + (people ? " for " + people + (people === 1 ? " person" : " people") : "") + ". Each owner confirms their own." : "Nobody said they would do anything, so no cards were drafted.") +
+      '</p></div><span class="spacer"></span>' +
+      (mine ? '<a class="btn btn-primary" href="#/cards">Confirm your cards (' + mine + ")</a>" : '<a class="btn" href="#/board">Go to the board</a>') +
+      '<button class="btn" data-act="rec-new">Record another meeting</button></div>';
+    var lineHtml = r.lines.map(function (l) {
+      var m = lineMember(l);
+      var who = m ? avatar(m, "sm") + esc(mname(m)) : '<span class="muted">' + esc(r.speakers[l.spk] && r.speakers[l.spk].name || "Someone else") + "</span>";
+      return '<li class="line"><time>' + esc(l.time) + '</time><span class="who">' + who + "</span><span>" + esc(l.text) + "</span></li>";
+    }).join("");
+    var draftHtml = drafts.map(function (d) {
+      return '<div class="draft-row">' + (d.draftOwner ? avatar(d.draftOwner) : "") + '<div class="body"><div class="t">' + esc(d.title) + '</div><div class="m">' + statusChip(d) +
+        (d.draftOwner ? esc(mname(d.draftOwner)) + " · " : "") + esc(dueText(d.due)) + "</div></div></div>";
+    }).join("") || '<div class="empty-pane">No cards were drafted.</div>';
+    return bar + '<div class="rec-layout">' +
+      '<section class="panel pane" aria-label="Transcript"><div class="pane-head"><h2>Transcript</h2><span>' + r.lines.length + ' lines</span></div><ol class="lines">' + lineHtml + "</ol></section>" +
+      '<section class="panel pane" aria-label="Cards drafted from this meeting"><div class="pane-head"><h2>Cards drafted from this meeting</h2><span>' + drafts.length + "</span></div>" + draftHtml + "</section></div>";
+  }
+
+  function startLive() {
+    var n = curNo();
+    state.meetings[n] = state.meetings[n] || { label: "Meeting " + n, date: now().slice(0, 10) };
+    state.rec = { status: "loading", source: "record", heard: 0, meeting: n, mode: "live", lines: [], speakers: [], error: "" };
+    ui.loadPct = 0; ui.loadMb = 0; ui.lastHeard = 0;
+    save(); render();
+    Transcriber.start({
+      onProgress: function (pct, mb) {
+        ui.loadPct = pct; ui.loadMb = mb;
+        var b = document.querySelector("[data-load-bar]"); if (b) b.style.width = pct + "%";
+        var t = document.querySelector("[data-load-text]"); if (t) t.textContent = loadText();
+      },
+      onLine: function (l) {
+        if (state.rec.status !== "recording") return;
+        state.rec.lines.push({ id: l.id, time: l.time, text: l.text, spk: l.spk });
+        save();
+        // Only the record screen changes, so typing elsewhere is never lost.
+        if (route().name === "record") renderKeepScroll();
+      },
+      onBusy: function () { var el = document.querySelector("[data-busy]"); if (el) el.textContent = busyText(); }
+    }).then(function () {
+      if (state.rec.status !== "loading") { Transcriber.cancel(); return; } // cancelled while getting ready
+      state.rec.status = "recording";
+      save(); runLiveTimer(); render();
+    }, function (e) {
+      if (state.rec.status !== "loading") return;
+      state.rec = idleRec(n); state.rec.error = e && e.message ? e.message : "Recording could not start.";
+      save(); render();
+    });
+  }
+  function runLiveTimer() {
+    clearInterval(recTimer);
+    recTimer = setInterval(function () {
+      if (state.rec.status !== "recording") { clearInterval(recTimer); return; }
+      var nodes = document.querySelectorAll("[data-rec-clock]");
+      for (var i = 0; i < nodes.length; i++) nodes[i].textContent = meetingClock();
+      var lv = document.querySelector("[data-level]");
+      if (lv) lv.style.width = Math.round(Transcriber.level() * 100) + "%";
+    }, 100);
+  }
+  function stopLive() {
+    clearInterval(recTimer);
+    state.rec.status = "stopping";
+    save(); render();
+    Transcriber.stop().then(function (lines) {
+      if (state.rec.status !== "stopping") return;
+      var r = state.rec, k = 0;
+      r.lines = lines.map(function (l) { k = Math.max(k, l.spk + 1); return { id: l.id, time: l.time, text: l.text, spk: l.spk }; });
+      r.speakers = [];
+      for (var i = 0; i < k; i++) r.speakers.push({ member: "" });
+      if (!r.lines.length) {
+        state.rec = idleRec(r.meeting);
+        state.rec.error = "Nothing was heard. Check the microphone is on and near the people talking, then try again.";
+      } else r.status = "naming";
+      ui.namingErr = "";
+      save(); render(); focusTitle();
+    });
+  }
+  function makeLive() {
+    var r = state.rec, used = {};
+    r.lines.forEach(function (l) { used[l.spk] = 1; });
+    var unnamed = Object.keys(used).map(Number).filter(function (i) { return !r.speakers[i] || !r.speakers[i].member; });
+    if (unnamed.length) {
+      ui.namingErr = unnamed.length === 1 ? "Say who " + spkName(unnamed[0]) + " is first." : "Say who each speaker is first.";
+      render(); restoreFocus("#spk-" + unnamed[0]);
+      return;
+    }
+    ui.namingErr = ""; r.error = ""; r.status = "making";
+    save(); render();
+    var payload = {
+      meeting: { label: cur().label, date: cur().date },
+      members: D.members.map(function (m) { return { id: m.id, name: m.name }; }),
+      lines: r.lines.map(function (l) {
+        var m = lineMember(l);
+        return { id: l.id, time: l.time, who: m, name: m ? mname(m) : (r.speakers[l.spk].name || "Someone else"), text: l.text };
+      })
+    };
+    fetch("api/draft", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })
+      .then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (j) {
+          if (!res.ok || !j.cards) throw new Error(j.error || "server.py could not make the cards.");
+          return j.cards;
+        });
+      }, function () { throw new Error("Could not reach server.py. Check it is still running in its window."); })
+      .then(function (cards) {
+        if (state.rec.status !== "making") return;
+        addLiveDrafts(cards, payload.lines);
+        state.rec.status = "done";
+        if (window.Transcriber) Transcriber.forget();
+        save(); render(); focusTitle();
+      }, function (e) {
+        if (state.rec.status !== "making") return;
+        state.rec.status = "naming"; state.rec.error = e.message;
+        save(); render();
+      });
+  }
+  // Cards from Claude become drafts, just like the scripted ones: each owner confirms their own.
+  function addLiveDrafts(cards, lines) {
+    var at = tick(), n = curNo(), label = cur().label, byId = {};
+    lines.forEach(function (l) { byId[l.id] = l; });
+    cards.forEach(function (d, k) {
+      var quote = (d.lines || []).map(function (id) { return byId[id]; }).filter(Boolean)
+        .map(function (l) { return { who: l.who, name: l.name, time: l.time, text: l.text }; });
+      var c = {
+        id: "L" + n + "-" + (k + 1), title: d.title, desc: d.desc, due: d.due, priority: d.priority, stage: "todo",
+        owner: d.owner, draftOwner: d.owner, meeting: n, fromMeeting: true, status: d.owner ? "draft" : "needs-owner",
+        producesWork: !!d.producesWork, checkWhenDone: !!d.producesWork, evidence: [], draftedClock: state.clock,
+        suggested: { priority: d.priority, reason: d.reason, check: !!d.producesWork }, quote: quote
+      };
+      if (!d.owner) c.followedBy = null;
+      c.versions = [{ n: 1, at: at, by: null, fields: pick(c), note: "Drafted from " + label }];
+      c.history = [hist(at, "Drafted from " + label, null, label)];
+      if (!d.owner) c.history.push(hist(at, "Nobody took it on: on the board as Needs an owner", null, label));
+      state.cards.push(c);
+    });
+  }
+  function newMeeting() {
+    var max = curNo();
+    Object.keys(D.meetings).concat(Object.keys(state.meetings)).forEach(function (k) { max = Math.max(max, +k); });
+    state.cards.forEach(function (c) { max = Math.max(max, c.meeting || 0); });
+    state.rec = idleRec(max + 1);
+    save(); render(); focusTitle();
+  }
+  // Reads a pasted or uploaded transcript: "[14:20] Name: words", "Name: words",
+  // or WebVTT "<v Name>words". A line without a name continues the one before.
+  function parseTranscript(text) {
+    var lines = [], keys = [], speakers = [], last = null, id = 1;
+    String(text || "").split(/\r?\n/).forEach(function (raw) {
+      var s = raw.trim(), time = "", name = null, words = s, m;
+      if (!s || /^WEBVTT/i.test(s) || /^\d+$/.test(s) || /-->/.test(s) || /^NOTE\b/.test(s)) return;
+      if ((m = s.match(/^<v\s+([^>]+)>(.*)$/i))) { name = m[1]; words = m[2]; }
+      else {
+        if ((m = s.match(/^\[?((?:\d{1,2}:)?\d{1,2}:\d{2})(?:[.,]\d+)?\]?\s*[-–]?\s*(.*)$/))) { time = m[1]; s = m[2]; words = s; }
+        if ((m = s.match(/^([^:]{1,40}?):\s+(.+)$/)) && !/^\d+$/.test(m[1])) { name = m[1].trim(); words = m[2]; }
+      }
+      words = words.replace(/<[^>]+>/g, "").trim();
+      if (time.split(":").length === 3) time = time.split(":").slice(0, 2).join(":");
+      if (!words) return;
+      if (!name) { if (last) last.text += " " + words; return; }
+      var key = name.toLowerCase(), k = keys.indexOf(key);
+      if (k < 0) {
+        keys.push(key); k = keys.length - 1;
+        var guess = D.members.filter(function (mm) { return mm.name.toLowerCase() === key || mm.id.toLowerCase() === key; })[0];
+        speakers.push({ name: name, member: guess ? guess.id : "" });
+      }
+      last = { id: id++, time: time, text: words, spk: k };
+      lines.push(last);
+    });
+    return { lines: lines, speakers: speakers };
+  }
+
   /* ---------------- time passing (demo control) ---------------- */
   function nextDay() {
     state.clock += DAY;
@@ -379,15 +710,15 @@
 
   /* ---------------- screen 3: your cards ---------------- */
   function quoteBlock(c) {
-    return '<div class="quote-label">Where it came from: ' + esc(D.meetings[c.meeting].label) + "</div>" +
+    return '<div class="quote-label">Where it came from: ' + esc(mtg(c.meeting).label) + "</div>" +
       '<div class="quote">' + c.quote.map(function (q) {
-        return '<div class="q"><time>' + esc(q.time) + "</time><b>" + esc(mname(q.who)) + ":</b><span>“" + esc(q.text) + "”</span></div>";
+        return '<div class="q"><time>' + esc(q.time) + "</time><b>" + esc(q.who ? mname(q.who) : (q.name || "Someone else")) + ":</b><span>“" + esc(q.text) + "”</span></div>";
       }).join("") + "</div>";
   }
   function cardsScreen() {
     var list = myDrafts();
     var head = '<div class="page-head"><div><h1>Cards from today\'s meeting</h1><p class="sub">' +
-      (list.length ? esc(D.meetings[3].label) + " · " + esc(fmtDate(D.meetings[3].date)) + " · " + list.length + " assigned to you, " + esc(mname(state.viewer)) : "Assigned to you, " + esc(mname(state.viewer))) +
+      (list.length ? esc(mtg(list[0].meeting).label) + " · " + esc(fmtDate(mtg(list[0].meeting).date)) + " · " + list.length + " assigned to you, " + esc(mname(state.viewer)) : "Assigned to you, " + esc(mname(state.viewer))) +
       "</p></div></div>";
     if (!list.length) {
       var anyMeeting = state.rec.status === "done";
@@ -417,7 +748,7 @@
   }
   function confirmCard(c, alone) {
     return '<article class="panel confirm' + (alone ? " alone" : "") + '" data-card="' + esc(c.id) + '">' +
-      '<div class="confirm-top">' + (c.waiting ? '<span class="chip waiting">Waiting</span>' : '<span class="chip draft">Draft</span>') + "<span>" + esc(D.meetings[c.meeting].label) + " · " + esc(fmtDate(D.meetings[c.meeting].date)) + "</span></div>" +
+      '<div class="confirm-top">' + (c.waiting ? '<span class="chip waiting">Waiting</span>' : '<span class="chip draft">Draft</span>') + "<span>" + esc(mtg(c.meeting).label) + " · " + esc(fmtDate(mtg(c.meeting).date)) + "</span></div>" +
       "<h2>" + esc(c.title) + "</h2>" +
       owner(c.owner, "lg") +
       '<dl class="facts"><dt>Priority</dt><dd>' + pchip(c.priority) + (c.suggested ? '<span class="reason">Suggested: ' + esc(c.suggested.reason) + "</span>" : "") + "</dd>" +
@@ -449,7 +780,7 @@
   }
   function draftEditor(c) {
     return '<article class="panel confirm" data-card="' + esc(c.id) + '">' +
-      '<div class="confirm-top"><span class="chip draft">Draft</span><span>Editing · ' + esc(D.meetings[c.meeting].label) + "</span></div>" +
+      '<div class="confirm-top"><span class="chip draft">Draft</span><span>Editing · ' + esc(mtg(c.meeting).label) + "</span></div>" +
       "<h2>Edit card</h2>" +
       '<form data-form="draft" data-id="' + esc(c.id) + '">' + fieldsForm(c) +
       quoteBlock(c) +
@@ -495,7 +826,7 @@
     if (c.status === "needs-owner" && SW.takeNeedsOwner) actions += '<button class="btn btn-primary" data-act="take" data-id="' + esc(c.id) + '">I\'ll take it</button>';
     var head = '<div class="page-head"><div>' + crumbs + "<h1>Card</h1></div>" + (actions ? '<div class="head-actions">' + actions + "</div>" : "") + "</div>";
     var ownerRow = c.status === "needs-owner"
-      ? '<div class="v"><span class="chip needs">Needs an owner</span></div><div class="reason" style="margin-top:6px">Followed up by ' + esc(mname(c.followedBy)) + "</div>"
+      ? '<div class="v"><span class="chip needs">Needs an owner</span></div><div class="reason" style="margin-top:6px">' + (c.followedBy ? "Followed up by " + esc(mname(c.followedBy)) : "Nobody took it on in the meeting") + "</div>"
       : waiting ? '<div class="v">' + owner(c.owner, "lg") + '</div><div class="v" style="margin-top:8px"><span class="chip waiting">Waiting for ' + esc(mname(c.owner)) + "</span></div>"
       : '<div class="v">' + owner(c.owner, "lg") + "</div>";
     var sugg = c.suggested && c.suggested.priority !== c.priority ? '<span class="reason">Suggested ' + esc(c.suggested.priority) + "</span>" : "";
@@ -514,7 +845,7 @@
       '<div class="side-row"><div class="k">Due</div><div class="v"><b>' + esc(fmtDate(c.due)) + "</b></div></div>" +
       '<div class="side-row"><div class="k">Stage</div><div class="v">' + stage + "</div></div>" +
       checkRow +
-      '<div class="side-row"><div class="k">From</div><div class="v">' + esc(D.meetings[c.meeting].label) + " · " + esc(fmtDate(D.meetings[c.meeting].date)) + "</div></div>" +
+      '<div class="side-row"><div class="k">From</div><div class="v">' + esc(mtg(c.meeting).label) + " · " + esc(fmtDate(mtg(c.meeting).date)) + "</div></div>" +
       "</aside></div>";
   }
   function diffText(prev, next) {
@@ -768,19 +1099,47 @@
         break;
       case "do-reset":
         clearInterval(recTimer);
+        if (window.Transcriber) Transcriber.cancel();
         try { window.localStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ }
         state = freshState(); ui.dialog = null; ui.editing = null; ui.uploadText = null; ui.uploadErr = ""; ui.evFile = null; ui.addMore = null;
         save(); go("#/board"); toast("Demo reset. Meeting 3 has not been recorded yet.");
         break;
       case "close-dialog": ui.dialog = null; render(); restoreFocus(ui.dialogReturn); break;
-      case "rec-start": startRecording(); break;
+      case "rec-start": if (isLive()) { if (liveReady()) startLive(); } else startRecording(); break;
       case "rec-stop": stopRecording("record"); break;
+      case "rec-demo":
+        // The scripted meeting, for user tests where every tester must see the same thing (Q4).
+        if (curNo() !== 3 || state.rec.status !== "idle") break;
+        state.rec = idleRec(3); state.rec.mode = "demo";
+        startRecording();
+        break;
+      case "live-cancel": if (window.Transcriber) Transcriber.cancel(); state.rec = idleRec(curNo()); save(); render(); break;
+      case "live-stop": if (state.rec.status === "recording") stopLive(); break;
+      case "play": if (window.Transcriber) Transcriber.play(+id); break;
+      case "live-make": if (state.rec.status === "naming") makeLive(); break;
+      case "ask-discard": ui.dialog = { kind: "discard" }; ui.dialogReturn = '[data-act="ask-discard"]'; render(); break;
+      case "do-discard":
+        if (window.Transcriber) Transcriber.forget();
+        state.rec = idleRec(curNo()); ui.dialog = null; ui.namingErr = "";
+        save(); render(); toast("Meeting discarded. Nothing was drafted.");
+        break;
+      case "rec-new": if (state.rec.status === "done") newMeeting(); break;
       case "pick-file": var fi = document.getElementById("up-file"); if (fi) fi.click(); break;
       case "pick-ev-file": var ef = document.getElementById("ev-file"); if (ef) ef.click(); break;
       case "up-go":
         var ta = document.getElementById("up-text");
         ui.uploadText = ta ? ta.value : "";
         if (!ui.uploadText.trim()) { ui.uploadErr = "Paste a transcript or choose a file first."; render(); break; }
+        if (isLive()) {
+          var parsed = parseTranscript(ui.uploadText);
+          if (!parsed.lines.length) { ui.uploadErr = "No lines with a speaker's name were found. Each line needs one, like “Member A: I'll book the room.”"; render(); break; }
+          var un = curNo();
+          state.meetings[un] = state.meetings[un] || { label: "Meeting " + un, date: now().slice(0, 10) };
+          state.rec = { status: "naming", source: "upload", heard: 0, meeting: un, mode: "live", lines: parsed.lines, speakers: parsed.speakers, error: "" };
+          ui.uploadErr = ""; ui.namingErr = "";
+          save(); location.replace("#/record");
+          break;
+        }
         ui.uploadErr = "";
         location.replace("#/record");
         stopRecording("upload");
@@ -912,6 +1271,17 @@
 
   document.addEventListener("change", function (ev) {
     var act = ev.target.getAttribute("data-act");
+    if (act === "spk-member") {
+      var sp = state.rec.speakers[+ev.target.getAttribute("data-spk")];
+      if (sp) { sp.member = ev.target.value; ui.namingErr = ""; save(); render(); }
+      return;
+    }
+    if (act === "line-spk") {
+      var lid = +ev.target.getAttribute("data-id");
+      state.rec.lines.forEach(function (l) { if (l.id === lid) l.spk = +ev.target.value; });
+      save(); render();
+      return;
+    }
     if (act === "ev-file") {
       var ef = ev.target.files && ev.target.files[0];
       if (ef) { var typed = document.getElementById("ev-link"); var keepLink = typed ? typed.value : ""; ui.evFile = ef.name; ui.evidenceErr = ""; render(); var tl = document.getElementById("ev-link"); if (tl) tl.value = keepLink; }
@@ -960,6 +1330,9 @@
     if (ui.dialog.kind === "reset") {
       return '<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Reset the demo?</h2><p>The board goes back to how it was before Meeting 3, and the demo time goes back to Tue 1 Dec, so the next tester starts from the same place.</p><div class="row"><button class="btn" data-act="close-dialog">Cancel</button><button class="btn btn-primary" data-act="do-reset">Reset demo</button></div></div></div>';
     }
+    if (ui.dialog.kind === "discard") {
+      return '<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Discard this meeting?</h2><p>The transcript is thrown away and no cards are drafted. This cannot be undone.</p><div class="row"><button class="btn" data-act="close-dialog">Cancel</button><button class="btn btn-danger" data-act="do-discard">Discard meeting</button></div></div></div>';
+    }
     var c = cardById(ui.dialog.id);
     return '<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Delete this card?</h2><p>“' + esc(c.title) + '” will be removed. Use this for cards that should never have been made. If it is a real task that is not yours, use Follow up instead.</p><div class="row"><button class="btn" data-act="close-dialog">Cancel</button><button class="btn btn-danger" data-act="do-delete">Delete card</button></div></div></div>';
   }
@@ -1007,4 +1380,5 @@
   state = load();
   save();
   render();
+  checkHealth();
 })();

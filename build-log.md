@@ -95,3 +95,19 @@ Design choices made while building, each tied to a decision:
 **Checked in a browser.** Each case above was tried by script in Chrome: the owner's card moves and is recorded; a High card dropped on Done opens Mark done; a Low card is marked done; someone else's card does not move; no errors.
 
 **Not covered.** Dragging needs a mouse or trackpad. Keyboard users and touch screens still change the stage through Edit and Mark done (phone layout is out of scope, Q3).
+
+## 3 Dec 2026: live transcription with voice matching
+
+**Asked for.** At the author's request, replace the scripted meeting with real transcription. Open source, good enough on a laptop; voice matching so lines get the right speaker, with no set-up beforehand ("automatic, name after"); and cards drafted by an AI model with an API key. This changes decision Q4 (see open points 13 and 14).
+
+**What came out.**
+- `transcribe.js` reads the laptop microphone, cuts speech into chunks at pauses, and groups chunks by voice. `transcribe-worker.js` runs two open models in the browser through Transformers.js: Moonshine (speech to text) and WavLM speaker verification (a "voice fingerprint" per chunk). Close fingerprints become one speaker, live; when recording stops, all chunks are grouped again using the whole meeting.
+- A new **Who is who?** screen after Stop: one panel per speaker with their longest line, a Play button and a member picker ("Someone else" for visitors). Picking one member for two speakers merges them; single lines can be moved. Uploaded transcripts come here too, with names matched to members.
+- `server.py` (Python standard library only) serves the app and sends the named transcript to Claude, which returns cards through a fixed tool schema. The server checks every field (owners must be members, dates must be real, lines must exist) so a bad answer cannot break the app. The key sits in `.env`, which is git-ignored and never served.
+- Drafts from Claude join the existing flow unchanged: each owner confirms on Your cards; a card with no owner goes to the board as "Needs an owner". Meetings now number on (Meeting 4, 5 ...) with "Record another meeting".
+- The scripted meeting stays: "Play the example meeting" on the Record screen, or `transcriber: "demo"` in `data.js`. Opening `index.html` by double-click still works for it.
+
+**Checked, and how.** The real models cannot be downloaded in the build environment, so they were not run here. Everything around them was tested in Chrome by script: a fake microphone playing a 20-second recording of two different "voices" taking turns, a stand-in worker that tells the voices apart by pitch, and a stand-in for Claude's API. Speech was found at the right moments (six turns), grouped into the right two speakers, named, drafted, and confirmed on Your cards; a no-owner card reached the board as Needs an owner. Also tried: upload with names matched, no API key (warning, then a clear error on Make cards), reload on Who is who? (transcript kept), Discard, double-clicked `index.html` (live off, example meeting plays as before), and the drag and drop checks. `server.py` was tested against a fake API: bad owners, dates and line numbers are cleaned, and `.env` and `server.py` cannot be downloaded.
+
+**Still to check on a real laptop.** The first model download, speed on the group's laptops (WebGPU or not), how well voices are told apart in a real room, and the drafting quality on a real meeting. `voiceThreshold` in `data.js` may need tuning after the first try.
+
