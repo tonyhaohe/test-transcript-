@@ -43,6 +43,19 @@ Requirements (slide 89): 1.1 store each task's progress; 1.2 assign people to ta
 | The column under the card is outlined while dragging | Q6 (make clear what will happen) |
 | Each drag is kept as a version and in Change history ("Moved to … (dragged on the board)") | Q8 |
 
+## Screen 1b: New card (Add card on the board)
+
+| Element | Traces to |
+|---|---|
+| "Add card" button on the board | The author's request of 3 Dec (cards that were not said in a meeting); 1.1, 1.2 |
+| Form: title, "Who will do it?", due, priority, stage (To do or In progress), description | 1.1, 1.2, 1.3, 1.4; the same fields as Edit (Q8) |
+| "Who will do it?" starts on you; each member, or "Nobody yet" | 1.2; Q11 (Needs an owner) |
+| A card for yourself goes straight on the board | Q7 (the owner has, in effect, confirmed it) |
+| A card for someone else waits on their Your cards ("Assigned to you by Member A. Will you do it?"), with the same reminder and Waiting for after 24 hours | Q7 and Q10 (each owner confirms their own cards); Q12 |
+| Help line under the owner changes with the choice; a side panel says who sees it | Q6 (says what will happen) |
+| "Added by hand" on the tile, "Added by Member A" on the card and in its history | 1.4; s81 "see where each item came from" |
+| One owner per card | Q10 (one owner's name, large) |
+
 ## Screen 2: Record transcript
 
 | Element | Traces to |
