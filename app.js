@@ -235,7 +235,9 @@
       : owner(c.owner);
     var right = c.stage === "done" ? doneChip(c) : '<span class="tile-meta">' + esc(mtg(c.meeting).label) + "</span>";
     // Only the owner can drag their own card (Q13: only the owner edits).
-    var drag = canDrag(c) ? ' draggable="true" data-drag="' + esc(c.id) + '" title="Drag to another column to move it"' : ' draggable="false"';
+    // Someone else's card can be picked up only to be told it is theirs.
+    var drag = canDrag(c) ? ' draggable="true" data-drag="' + esc(c.id) + '" title="Drag to another column to move it"'
+      : othersCard(c) ? ' draggable="true" data-drag="' + esc(c.id) + '"' : ' draggable="false"';
     return '<a class="tile' + (canDrag(c) ? " can-drag" : "") + (c.stage === "done" ? " is-done" : "") + (needs ? " is-needs" : "") + (waiting ? " is-waiting" : "") + (ui.flash === c.id ? " flash" : "") + '" href="#/card/' + esc(c.id) + '"' + drag + ">" +
       '<div class="tile-top">' + pchip(c.priority) + '<span class="tile-due">' + (c.due ? "Due " + esc(fmtDate(c.due)) : "No due date") + "</span></div>" +
       '<div class="tile-title">' + esc(c.title) + "</div>" +
@@ -982,6 +984,7 @@
   /* ---------------- drag and drop on the board ---------------- */
   // The same rule as Edit: only the owner of a confirmed card can move it.
   function canDrag(c) { return c.status === "confirmed" && c.owner === state.viewer; }
+  function othersCard(c) { return !!c.owner && c.owner !== state.viewer; }
   function moveCard(c, to) {
     var at = tick();
     c.stage = to;
@@ -1016,7 +1019,11 @@
     var el = elOf(ev), t = el && el.closest("[data-drag]");
     if (!t) return;
     var c = cardById(t.getAttribute("data-drag"));
-    if (!c || !canDrag(c)) { ev.preventDefault(); return; }
+    if (!c || !canDrag(c)) {
+      ev.preventDefault();
+      if (c && othersCard(c)) toast("This is " + esc(mname(c.owner)) + "'s card. Only they can move it.");
+      return;
+    }
     ui.dragId = c.id;
     ev.dataTransfer.effectAllowed = "move";
     ev.dataTransfer.setData("text/plain", c.id);
