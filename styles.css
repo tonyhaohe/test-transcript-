@@ -182,6 +182,13 @@ main { max-width: 1360px; margin: 0 auto; padding: 28px 32px 64px; }
 .tile-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tile-meta { font-size: 12.5px; color: var(--muted); }
 .tile.flash { animation: flash 1.8s ease-out; }
+/* Drag and drop: only the owner's own cards can be dragged */
+.tile.can-drag { cursor: grab; }
+.tile.dragging { opacity: .45; cursor: grabbing; transform: none; }
+.column { transition: background-color .15s, border-color .15s, box-shadow .15s; }
+.board.drag-active .column-head[data-hint]::after { content: attr(data-hint); margin-left: auto; font-size: 12.5px; color: var(--accent); font-weight: 600; }
+.column.drop-ok { background: rgba(37, 99, 235, .07); border: 2px dashed var(--accent); padding: 11px; box-shadow: inset 0 0 0 1px rgba(37, 99, 235, .12); }
+@media (prefers-reduced-motion: reduce) { .column { transition: none; } }
 @keyframes flash { 0% { box-shadow: 0 0 0 4px rgba(37, 99, 235, .45); } 100% { box-shadow: 0 1px 2px rgba(31, 42, 68, .05); } }
 
 /* ---------- record transcript ---------- */
