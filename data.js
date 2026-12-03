@@ -30,10 +30,9 @@ window.DEMO = {
        false (default): nobody can take it in the demo.
        true:  the card view shows an "I'll take it" button to everyone.
      transcriber: where Record transcript gets its meeting from.
-       "live" (default): the laptop microphone. Speech is written out and
-                  voices are grouped in the browser (transcribe.js), people
-                  say who is who, then Claude drafts the cards (server.py,
-                  needs an API key). The scripted meeting below can still be
+       "live" (default): the laptop microphone. AssemblyAI writes it out
+                  and tells voices apart, people say who is who, then Claude
+                  drafts the cards (server.py, needs both API keys). The scripted meeting below can still be
                   played from the Record screen.
        "demo":    only the scripted meeting below, the same for every tester
                   (decision Q4). Works by double-clicking index.html.      */
@@ -43,15 +42,17 @@ window.DEMO = {
     transcriber: "live"
   },
 
-  /* Settings for live recording. The two models are open and free; they
-     download once from Hugging Face, then stay in the browser.
-     voiceThreshold: how alike two bits of speech must sound (0 to 1) to be
-       the same speaker. Higher splits one person into several speakers
-       (easy to fix on Who is who?); lower merges different people.      */
+  /* Settings for live recording with AssemblyAI (keys go in .env, see README).
+     streamModel: the real-time model, for the live transcript while you talk.
+     fileModel is set in server.py (ASSEMBLYAI_MODEL): the pre-recorded model
+       that goes over the whole recording when you stop, for the final words
+       and speakers.
+     maxSpeakers: the most speaker labels AssemblyAI may give. A few more than
+       the team, so a visitor gets their own label. Too high can split one
+       person into several speakers (easy to fix on Who is who?).          */
   LIVE: {
-    asrModel: "onnx-community/moonshine-base-ONNX",
-    voiceModel: "Xenova/wavlm-base-plus-sv",
-    voiceThreshold: 0.82
+    streamModel: "assemblyai-stt-3-7-realtime",
+    maxSpeakers: 7
   },
 
   team: "Library study-space survey",

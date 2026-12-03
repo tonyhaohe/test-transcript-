@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 """
-Runs the app on this laptop and drafts cards with Claude.
+Runs the app on this laptop, transcribes with AssemblyAI and drafts cards
+with Claude.
 
     python3 server.py            (Windows: py server.py)
     then open http://localhost:8000
 
-It does two things:
+It does four things:
   1. Serves the app's files, to this laptop only.
-  2. POST /api/draft: sends a meeting transcript to Claude (Anthropic's API)
-     and returns draft cards. The API key stays here and is never sent to
-     the browser.
+  2. GET /api/stream-token: a short-lived AssemblyAI token, so the browser
+     can stream the microphone for the live transcript without the API key.
+  3. POST /api/transcribe: the whole recording (a WAV file) goes to
+     AssemblyAI's pre-recorded model; returns who said what.
+  4. POST /api/draft: sends the named transcript to Claude (Anthropic's API)
+     and returns draft cards.
+The API keys stay here and are never sent to the browser.
 
-The key comes from the ANTHROPIC_API_KEY environment variable, or from a file
-called .env next to this one containing a line ANTHROPIC_API_KEY=sk-ant-...
+The keys come from environment variables, or from a file called .env next to
+this one with one line each:
+    ASSEMBLYAI_API_KEY=...
+    ANTHROPIC_API_KEY=sk-ant-...
 (.env is in .gitignore, so it is never committed.)
 
 Only the Python standard library is used: nothing to install.
@@ -20,6 +27,7 @@ Only the Python standard library is used: nothing to install.
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -32,21 +40,111 @@ API_URL = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstr
 API_VERSION = "2026-10-21"
 MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
 MAX_LINES = 600
+AAI_API = os.environ.get("ASSEMBLYAI_BASE_URL", "https://api.assemblyai.com").rstrip("/")
+AAI_TOKEN_URLS = [
+    os.environ.get("ASSEMBLYAI_TOKEN_URL", "https://token.assemblyai.com/v1/token?product=streaming&expires_in_seconds=60"),
+    "https://streaming.assemblyai.com/v3/token?expires_in_seconds=60",
+]
+AAI_MODEL = os.environ.get("ASSEMBLYAI_MODEL", "assemblyai-stt-3-7")
+MAX_AUDIO = 600 * 1024 * 1024  # about 5 hours of 16 kHz audio
 
 
-def api_key():
-    key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+def read_key(name):
+    key = os.environ.get(name, "").strip()
     if key:
         return key
     try:
         with open(os.path.join(HERE, ".env"), encoding="utf-8") as f:
             for line in f:
-                name, _, value = line.strip().partition("=")
-                if name.strip() == "ANTHROPIC_API_KEY":
+                k, _, value = line.strip().partition("=")
+                if k.strip() == name:
                     return value.strip().strip('"').strip("'")
     except OSError:
         pass
     return ""
+
+
+def api_key():
+    return read_key("ANTHROPIC_API_KEY")
+
+
+def aai_key():
+    return read_key("ASSEMBLYAI_API_KEY")
+
+
+def aai_call(url, data=None, content_type=None, timeout=60):
+    headers = {"authorization": aai_key()}
+    if content_type:
+        headers["content-type"] = content_type
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST" if data is not None else "GET")
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.load(r)
+
+
+def aai_error(e):
+    if isinstance(e, urllib.error.HTTPError):
+        detail = ""
+        try:
+            detail = json.load(e).get("error", "")
+        except Exception:
+            pass
+        if e.code in (401, 403):
+            return "AssemblyAI did not accept the API key."
+        return ("AssemblyAI error %s. %s" % (e.code, detail)).strip()
+    return "Could not reach AssemblyAI. Check the internet connection and try again."
+
+
+def stream_token():
+    if not aai_key():
+        return 503, {"error": "No AssemblyAI key. Put ASSEMBLYAI_API_KEY=... in the .env file next to server.py, then restart it."}
+    last = None
+    for url in AAI_TOKEN_URLS:
+        try:
+            token = aai_call(url).get("token")
+            if token:
+                return 200, {"token": token}
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as e:
+            last = e
+            if isinstance(e, urllib.error.HTTPError) and e.code in (401, 403):
+                break
+    return 502, {"error": aai_error(last) if last else "AssemblyAI gave no token."}
+
+
+def transcribe(audio, max_speakers):
+    """Upload the recording, ask for a transcript with speaker labels, wait for it."""
+    if not aai_key():
+        return 503, {"error": "No AssemblyAI key. Put ASSEMBLYAI_API_KEY=... in the .env file next to server.py, then restart it."}
+    try:
+        upload = aai_call(AAI_API + "/v2/upload", data=audio, content_type="application/octet-stream", timeout=600)
+        body = {
+            "audio_url": upload["upload_url"],
+            "speech_models": [AAI_MODEL],
+            "speaker_labels": True,
+            # A hard cap: a few more than the team, so visitors still get their own label.
+            "speaker_options": {"max_speakers_expected": max_speakers},
+        }
+        try:
+            job = aai_call(AAI_API + "/v2/transcript", data=json.dumps(body).encode(), content_type="application/json")
+        except urllib.error.HTTPError as e:
+            if e.code != 400:
+                raise
+            body.pop("speech_models")  # an unknown model name: use AssemblyAI's default model
+            job = aai_call(AAI_API + "/v2/transcript", data=json.dumps(body).encode(), content_type="application/json")
+        deadline = time.time() + 1800
+        while time.time() < deadline:
+            res = aai_call(AAI_API + "/v2/transcript/" + job["id"])
+            if res.get("status") == "completed":
+                utts = res.get("utterances") or []
+                return 200, {"utterances": [
+                    {"speaker": u.get("speaker"), "text": u.get("text", ""), "start": u.get("start", 0), "end": u.get("end", 0)}
+                    for u in utts
+                ]}
+            if res.get("status") == "error":
+                return 502, {"error": "AssemblyAI could not transcribe it: %s" % res.get("error", "unknown error")}
+            time.sleep(2)
+        return 504, {"error": "AssemblyAI took too long. Try again."}
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError) as e:
+        return 502, {"error": aai_error(e)}
 
 
 SYSTEM = """You turn the transcript of a student project team's meeting into draft task cards for a shared Kanban board. Each owner will confirm, edit or pass on their own cards, so draft what was actually agreed and nothing else.
@@ -142,7 +240,7 @@ def clean(cards, meeting_day, member_ids, line_ids):
 def draft(body):
     key = api_key()
     if not key:
-        return 503, {"error": "No API key. Put ANTHROPIC_API_KEY=... in a file called .env next to server.py, then restart it."}
+        return 503, {"error": "No Claude API key. Put ANTHROPIC_API_KEY=... in the .env file next to server.py, then restart it."}
     try:
         prompt, day, member_ids, line_ids = build_prompt(body)
     except (TypeError, ValueError, AttributeError):
@@ -205,8 +303,11 @@ class Handler(SimpleHTTPRequestHandler):
         return any(part.startswith(".") for part in path.split("/")) or path.lower().endswith(".py")
 
     def do_GET(self):
-        if self.path.split("?")[0] == "/api/health":
-            return self.send_json(200, {"ok": True, "ai": bool(api_key()), "model": MODEL})
+        path = self.path.split("?")[0]
+        if path == "/api/health":
+            return self.send_json(200, {"ok": True, "ai": bool(api_key()), "speech": bool(aai_key()), "model": MODEL})
+        if path == "/api/stream-token":
+            return self.send_json(*stream_token())
         if self.hidden():
             return self.send_error(404)
         return super().do_GET()
@@ -217,7 +318,18 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_HEAD()
 
     def do_POST(self):
-        if self.path.split("?")[0] != "/api/draft":
+        path, _, query = self.path.partition("?")
+        if path == "/api/transcribe":
+            n = int(self.headers.get("Content-Length", "0") or 0)
+            if n <= 44 or n > MAX_AUDIO:
+                return self.send_json(400, {"error": "The recording was empty or too long."})
+            audio = self.rfile.read(n)
+            try:
+                cap = int(urllib.parse.parse_qs(query).get("max_speakers", ["7"])[0])
+            except ValueError:
+                cap = 7
+            return self.send_json(*transcribe(audio, max(2, min(cap, 20))))
+        if path != "/api/draft":
             return self.send_error(404)
         try:
             n = int(self.headers.get("Content-Length", "0"))
@@ -235,7 +347,8 @@ class Handler(SimpleHTTPRequestHandler):
 if __name__ == "__main__":
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     print("Consilium is running: open http://localhost:%d" % PORT)
-    print("Card drafting: " + ("on (%s)" % MODEL if api_key() else "off. Add ANTHROPIC_API_KEY to a .env file next to server.py, then restart."))
+    print("Transcription (AssemblyAI): " + ("on" if aai_key() else "off. Add ASSEMBLYAI_API_KEY to the .env file next to server.py, then restart."))
+    print("Card drafting (Claude): " + ("on (%s)" % MODEL if api_key() else "off. Add ANTHROPIC_API_KEY to the .env file next to server.py, then restart."))
     print("Press Ctrl+C to stop.")
     try:
         server.serve_forever()
