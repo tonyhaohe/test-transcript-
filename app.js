@@ -200,7 +200,7 @@
     var cols = ["todo", "doing", "done"].map(function (st) {
       var list = sortCards(shown.filter(function (c) { return c.stage === st; }));
       var tiles = list.map(tile).join("") || '<div class="column-empty">No cards</div>';
-      return '<section class="column" aria-label="' + STAGES[st] + '"><div class="column-head"><h2>' + STAGES[st] + '</h2><span class="count">' + list.length + "</span></div>" + tiles + "</section>";
+      return '<section class="column" data-stage="' + st + '" aria-label="' + STAGES[st] + '"><div class="column-head"><h2>' + STAGES[st] + '</h2><span class="count">' + list.length + "</span></div>" + tiles + "</section>";
     }).join("");
     return '<div class="page-head"><div><h1>Board</h1></div></div>' + reminder("board") + '<div class="board">' + cols + "</div>";
   }
@@ -211,7 +211,9 @@
       : waiting ? '<span class="chip waiting">Waiting for ' + esc(mname(c.owner)) + "</span>"
       : owner(c.owner);
     var right = c.stage === "done" ? doneChip(c) : '<span class="tile-meta">' + esc(D.meetings[c.meeting].label) + "</span>";
-    return '<a class="tile' + (c.stage === "done" ? " is-done" : "") + (needs ? " is-needs" : "") + (waiting ? " is-waiting" : "") + (ui.flash === c.id ? " flash" : "") + '" href="#/card/' + esc(c.id) + '">' +
+    // Only the owner can drag their own card (Q13: only the owner edits).
+    var drag = canDrag(c) ? ' draggable="true" data-drag="' + esc(c.id) + '" title="Drag to another column to move it"' : ' draggable="false"';
+    return '<a class="tile' + (canDrag(c) ? " can-drag" : "") + (c.stage === "done" ? " is-done" : "") + (needs ? " is-needs" : "") + (waiting ? " is-waiting" : "") + (ui.flash === c.id ? " flash" : "") + '" href="#/card/' + esc(c.id) + '"' + drag + ">" +
       '<div class="tile-top">' + pchip(c.priority) + '<span class="tile-due">' + (c.due ? "Due " + esc(fmtDate(c.due)) : "No due date") + "</span></div>" +
       '<div class="tile-title">' + esc(c.title) + "</div>" +
       '<div class="tile-foot">' + who + right + "</div></a>";
@@ -645,6 +647,76 @@
       : how === "checked" ? "Marked done, check: looks done" : "Marked done";
     c.history.push(hist(at, what, c.owner, "By hand"));
   }
+
+  /* ---------------- drag and drop on the board ---------------- */
+  // The same rule as Edit: only the owner of a confirmed card can move it.
+  function canDrag(c) { return c.status === "confirmed" && c.owner === state.viewer; }
+  function moveCard(c, to) {
+    var at = tick();
+    c.stage = to;
+    c.override = false; // leaving Done clears "check overridden", as Edit does
+    c.versions.push({ n: c.versions.length + 1, at: at, by: c.owner, fields: pick(c), note: "" });
+    c.history.push(hist(at, "Moved to " + STAGES[to] + " (dragged on the board)", c.owner, "By hand"));
+  }
+  function dropOn(id, to) {
+    var c = cardById(id);
+    if (!c || !canDrag(c) || c.stage === to || !STAGES[to]) return;
+    if (to === "done") {
+      // Done goes through Mark done, so a checked card still asks for evidence (Q9).
+      if (needsCheck(c)) { go("#/card/" + c.id + "/done"); toast("Add evidence to finish: " + esc(c.title)); return; }
+      markDone(c, "quick"); save(); setFlash(c.id); render();
+      toast("Marked done: " + esc(c.title));
+      return;
+    }
+    moveCard(c, to); save(); setFlash(c.id); render();
+    toast("Moved to " + esc(STAGES[to]) + ": " + esc(c.title));
+  }
+  function elOf(ev) { var n = ev.target; return n && n.nodeType === 1 ? n : n && n.parentElement; }
+  function dragColumn(ev) { var el = elOf(ev); return el ? el.closest(".column[data-stage]") : null; }
+  function clearDrag() {
+    ui.dragId = null;
+    var nodes = document.querySelectorAll(".dragging, .drop-ok, .drag-active, [data-hint]");
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].classList.remove("dragging", "drop-ok", "drag-active");
+      nodes[i].removeAttribute("data-hint");
+    }
+  }
+  document.addEventListener("dragstart", function (ev) {
+    var el = elOf(ev), t = el && el.closest("[data-drag]");
+    if (!t) return;
+    var c = cardById(t.getAttribute("data-drag"));
+    if (!c || !canDrag(c)) { ev.preventDefault(); return; }
+    ui.dragId = c.id;
+    ev.dataTransfer.effectAllowed = "move";
+    ev.dataTransfer.setData("text/plain", c.id);
+    t.classList.add("dragging");
+    var board = document.querySelector(".board");
+    if (board) board.classList.add("drag-active");
+    var done = document.querySelector('.column[data-stage="done"] .column-head');
+    if (done && c.stage !== "done") done.setAttribute("data-hint", needsCheck(c) ? "Drop here, then add evidence" : "Drop to mark done");
+  });
+  document.addEventListener("dragover", function (ev) {
+    if (!ui.dragId) return;
+    var col = dragColumn(ev), c = cardById(ui.dragId);
+    var cols = document.querySelectorAll(".column.drop-ok");
+    for (var i = 0; i < cols.length; i++) if (cols[i] !== col) cols[i].classList.remove("drop-ok");
+    if (!col || !c || col.getAttribute("data-stage") === c.stage) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = "move";
+    col.classList.add("drop-ok");
+  });
+  document.addEventListener("dragleave", function (ev) {
+    var col = dragColumn(ev);
+    if (col && !(ev.relatedTarget && col.contains(ev.relatedTarget))) col.classList.remove("drop-ok");
+  });
+  document.addEventListener("drop", function (ev) {
+    if (!ui.dragId) return;
+    var col = dragColumn(ev), id = ui.dragId;
+    ev.preventDefault();
+    clearDrag();
+    if (col) dropOn(id, col.getAttribute("data-stage"));
+  });
+  document.addEventListener("dragend", clearDrag);
 
   // Highlight a card on the board only if the board is opened soon after the action.
   function setFlash(id) { ui.flash = id; ui.flashAt = Date.now(); }

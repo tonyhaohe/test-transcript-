@@ -18,7 +18,7 @@ Then open <http://localhost:8000> in Chrome, Edge or Firefox. On Windows, use `p
 
 ## What you can do
 
-1. **Board.** Cards from earlier meetings, by stage and priority, with the owner's name large.
+1. **Board.** Cards from earlier meetings, by stage and priority, with the owner's name large. Drag your own card to another column to move it; dropping a checked card on Done opens Mark done for evidence.
 2. **Record transcript.** Press it and a scripted 18-minute meeting plays in, sped up to under 40 seconds. The transcript and the cards being drafted appear live. Press "Stop and make cards". The small "Upload a transcript" link is the other way in.
 3. **Your cards.** As Member A you get four drafts. Each asks "Assigned to you from this meeting. Will you do it?" with Yes / Edit / Follow up. One has a mis-heard date to fix. One is a joke to delete (inside Edit). One is not yours: Follow up puts it on the board as "Needs an owner".
 4. **Card.** Open any card from the board. The owner sees one Edit button. Inside Edit: change the card, see past versions, and Restore one. Other members see no Edit button.

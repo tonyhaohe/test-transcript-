@@ -79,3 +79,19 @@ Design choices made while building, each tied to a decision:
 - "Book the room ... next Tuesday" read as the test date. It is now "by next Tuesday", a booking deadline.
 - Two lines sounded written for the software ("I'll update the analysis plan with the two new questions by Thursday", "it's urgent"). Both now sound like people: "I'll add them by Thursday", "It's quite urgent, we can't run the test without it."
 - Small wording changes for British English and less repetition; one earlier card's check result no longer mentions 50 responses, since the meeting agrees 41 is enough.
+
+## 3 Dec 2026: drag and drop on the board
+
+**Asked for.** At the author's request, let cards be dragged between the board's columns. This is not one of the 15 decisions; it is a quicker way to do what Edit already allows.
+
+**What came out.** Changes in `app.js` and `styles.css` only; no new files.
+- Only the owner can drag their own confirmed card, the same rule as Edit (Q13). Other people's cards, "Needs an owner" cards and "Waiting for" cards do not move.
+- Dropping on To do or In progress moves the card. It is kept as a new version and in Change history as "Moved to … (dragged on the board)" (Q8).
+- Dropping on Done does not skip the check (Q9). A checked card opens its Mark done page for evidence; other cards are marked done in one go. While you drag, the Done column says which will happen.
+- Dragging a done card back out clears "check overridden", as Edit already did.
+- The column under the card is outlined, and the dragged card fades.
+- Order inside a column still follows priority then due date (1.3), so dropping only changes the column, not the position.
+
+**Checked in a browser.** Each case above was tried by script in Chrome: the owner's card moves and is recorded; a High card dropped on Done opens Mark done; a Low card is marked done; someone else's card does not move; no errors.
+
+**Not covered.** Dragging needs a mouse or trackpad. Keyboard users and touch screens still change the stage through Edit and Mark done (phone layout is out of scope, Q3).
