@@ -128,7 +128,9 @@ def transcribe(audio, max_speakers):
         except urllib.error.HTTPError as e:
             if e.code != 400:
                 raise
-            body.pop("speech_models")  # an unknown model name: use AssemblyAI's default model
+            # An unknown model name: fall back to the models AssemblyAI recommends
+            # (speech_models is required, there is no default).
+            body["speech_models"] = ["universal-3-pro", "universal-2"]
             job = aai_call(AAI_API + "/v2/transcript", data=json.dumps(body).encode(), content_type="application/json")
         deadline = time.time() + 1800
         while time.time() < deadline:
