@@ -65,32 +65,31 @@ Rules for each card:
 
 Write in British English. If nothing was agreed, return an empty list."""
 
-TOOL = {
-    "name": "draft_cards",
-    "description": "Return the draft task cards for this meeting.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "cards": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "title": {"type": "string"},
-                        "desc": {"type": "string"},
-                        "owner": {"type": ["string", "null"]},
-                        "due": {"type": ["string", "null"]},
-                        "priority": {"type": "string", "enum": ["High", "Medium", "Low"]},
-                        "reason": {"type": "string"},
-                        "producesWork": {"type": "boolean"},
-                        "lines": {"type": "array", "items": {"type": "integer"}},
-                    },
-                    "required": ["title", "desc", "owner", "due", "priority", "reason", "producesWork", "lines"],
+# Claude answers in JSON matching this schema (structured outputs).
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "cards": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "desc": {"type": "string"},
+                    "owner": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                    "due": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                    "priority": {"type": "string", "enum": ["High", "Medium", "Low"]},
+                    "reason": {"type": "string"},
+                    "producesWork": {"type": "boolean"},
+                    "lines": {"type": "array", "items": {"type": "integer"}},
                 },
-            }
-        },
-        "required": ["cards"],
+                "required": ["title", "desc", "owner", "due", "priority", "reason", "producesWork", "lines"],
+                "additionalProperties": False,
+            },
+        }
     },
+    "required": ["cards"],
+    "additionalProperties": False,
 }
 
 
@@ -152,10 +151,9 @@ def draft(body):
         return 400, {"error": "The transcript is empty."}
     req = urllib.request.Request(API_URL, method="POST", data=json.dumps({
         "model": MODEL,
-        "max_tokens": 4096,
+        "max_tokens": 8000,
         "system": SYSTEM,
-        "tools": [TOOL],
-        "tool_choice": {"type": "tool", "name": "draft_cards"},
+        "output_config": {"format": {"type": "json_schema", "schema": SCHEMA}},
         "messages": [{"role": "user", "content": prompt}],
     }).encode("utf-8"), headers={
         "x-api-key": key,
@@ -175,10 +173,14 @@ def draft(body):
         return 502, {"error": msg.strip()}
     except (urllib.error.URLError, TimeoutError, OSError):
         return 502, {"error": "Could not reach Claude. Check the internet connection and try again."}
-    for block in res.get("content", []):
-        if block.get("type") == "tool_use" and block.get("name") == "draft_cards":
-            return 200, {"cards": clean(block.get("input", {}).get("cards"), day, member_ids, line_ids), "model": res.get("model", MODEL)}
-    return 502, {"error": "Claude's answer had no cards in it. Try again."}
+    if res.get("stop_reason") == "max_tokens":
+        return 502, {"error": "The meeting was too long for one answer. Try again, or upload it in two parts."}
+    text = "".join(b.get("text", "") for b in res.get("content", []) if b.get("type") == "text")
+    try:
+        cards = json.loads(text).get("cards")
+    except (ValueError, AttributeError):
+        return 502, {"error": "Claude's answer had no cards in it. Try again."}
+    return 200, {"cards": clean(cards, day, member_ids, line_ids), "model": res.get("model", MODEL)}
 
 
 class Handler(SimpleHTTPRequestHandler):
