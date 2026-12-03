@@ -124,10 +124,16 @@
   function curNo() { return state.rec.meeting || 3; }
   function cur() { return mtg(curNo()); }
   function isLive() { return state.rec.mode === "live"; }
+  // Where a card came from: a meeting, or added by hand on the board.
+  function fromShort(c) { return c.meeting ? mtg(c.meeting).label : "Added by hand"; }
+  function fromLong(c) {
+    return c.meeting ? mtg(c.meeting).label + " · " + fmtDate(mtg(c.meeting).date) : "Added by " + mname(c.addedBy) + " · " + fmtDate(c.addedAt.slice(0, 10));
+  }
   function onBoard(c) { return c.status === "confirmed" || c.status === "needs-owner" || (c.status === "draft" && c.waiting); }
 
   /* ---------------- icons (decorative) ---------------- */
   var I = {
+    plus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     mark: '<svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><rect x="1" y="2" width="4.5" height="14" rx="1.3" fill="#fff"/><rect x="6.75" y="2" width="4.5" height="9.5" rx="1.3" fill="#fff"/><rect x="12.5" y="2" width="4.5" height="6" rx="1.3" fill="#fff"/></svg>',
     mic: function (s) { s = s || 18; return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8"/></svg>'; },
     upload: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>',
@@ -181,13 +187,13 @@
           return '<button role="menuitemradio" aria-checked="' + on + '" data-act="viewer" data-id="' + m.id + '">' + avatar(m.id, "sm") + esc(m.name) + (on ? '<span class="tick">' + I.check(16) + "</span>" : "") + "</button>";
         }).join("") +
         '<hr><div class="menu-label">Demo time: ' + esc(fmtStamp(now())) + "</div>" +
-        (state.rec.status === "done" || state.cards.some(function (c) { return c.fromMeeting; }) ? '<button class="menu-reset" role="menuitem" data-act="next-day">Next day (skip 24 hours)</button>' : '<div class="menu-note">Next day appears once a meeting is in.</div>') +
+        (state.rec.status === "done" || state.cards.some(function (c) { return c.fromMeeting || c.status === "draft"; }) ? '<button class="menu-reset" role="menuitem" data-act="next-day">Next day (skip 24 hours)</button>' : '<div class="menu-note">Next day appears once a meeting is in.</div>') +
         '<button class="menu-reset" role="menuitem" data-act="ask-reset">Reset demo</button></div>';
     }
     return '<header class="topbar">' +
       '<a class="brand" href="#/board"><span class="brand-mark">' + I.mark + '</span><span><div class="brand-name">' + esc(APP) + '</div><div class="brand-team">' + esc(D.team) + "</div></span></a>" +
       '<nav class="nav" aria-label="Main">' +
-      '<a href="#/board"' + (r.name === "board" || r.name === "card" ? ' aria-current="page"' : "") + ">Board</a>" +
+      '<a href="#/board"' + (r.name === "board" || r.name === "card" || r.name === "new" ? ' aria-current="page"' : "") + ">Board</a>" +
       '<a href="#/cards"' + (r.name === "cards" ? ' aria-current="page"' : "") + ">Your cards" + (n ? ' <span class="badge" aria-label="' + n + ' waiting">' + n + "</span>" : "") + "</a>" +
       '<a href="#/history"' + (r.name === "history" ? ' aria-current="page"' : "") + ">Change history</a>" +
       "</nav>" +
@@ -198,6 +204,7 @@
   }
 
   /* ---------------- private reminder (decision Q12) ---------------- */
+  function sameMeeting(list) { return list.every(function (c) { return c.meeting && c.meeting === list[0].meeting; }); }
   // Only the owner sees it: it is built from the viewer's own drafts.
   function reminder(where) {
     var list = myDrafts();
@@ -207,7 +214,7 @@
     var n = list.length, cards = n === 1 ? "1 card" : n + " cards";
     var msg = waiting
       ? (waiting === n ? (n === 1 ? "This card has" : "These cards have") : waiting + " of these cards have") + " waited more than 24 hours, so the board now shows " + (waiting === 1 ? "it" : "them") + " as Waiting for " + esc(mname(state.viewer)) + "."
-      : cards + " from " + esc(mtg(list[0].meeting).label) + " " + (n === 1 ? "waits" : "wait") + " for you. Not confirmed by " + esc(deadline) + ", " + (n === 1 ? "it shows" : "they show") + " on the board as Waiting for " + esc(mname(state.viewer)) + ".";
+      : cards + (sameMeeting(list) ? " from " + esc(mtg(list[0].meeting).label) : "") + " " + (n === 1 ? "waits" : "wait") + " for you. Not confirmed by " + esc(deadline) + ", " + (n === 1 ? "it shows" : "they show") + " on the board as Waiting for " + esc(mname(state.viewer)) + ".";
     return '<div class="notice' + (waiting ? " late" : "") + '" role="status"><span class="ic">' + I.bell + '</span><div><b>Only you see this.</b> ' + msg + "</div>" +
       (where === "board" ? '<a class="btn btn-sm" href="#/cards">Confirm your cards</a>' : "") + "</div>";
   }
@@ -226,7 +233,7 @@
       var tiles = list.map(tile).join("") || '<div class="column-empty">No cards</div>';
       return '<section class="column" data-stage="' + st + '" aria-label="' + STAGES[st] + '"><div class="column-head"><h2>' + STAGES[st] + '</h2><span class="count">' + list.length + "</span></div>" + tiles + "</section>";
     }).join("");
-    return '<div class="page-head"><div><h1>Board</h1></div></div>' + reminder("board") + '<div class="board">' + cols + "</div>";
+    return '<div class="page-head"><div><h1>Board</h1></div><div class="head-actions"><a class="btn" href="#/new">' + I.plus + "Add card</a></div></div>" + reminder("board") + '<div class="board">' + cols + "</div>";
   }
   function tile(c) {
     var needs = c.status === "needs-owner";
@@ -234,7 +241,7 @@
     var who = needs ? '<span class="chip needs">Needs an owner</span>'
       : waiting ? '<span class="chip waiting">Waiting for ' + esc(mname(c.owner)) + "</span>"
       : owner(c.owner);
-    var right = c.stage === "done" ? doneChip(c) : '<span class="tile-meta">' + esc(mtg(c.meeting).label) + "</span>";
+    var right = c.stage === "done" ? doneChip(c) : '<span class="tile-meta">' + esc(fromShort(c)) + "</span>";
     // Only the owner can drag their own card (Q13: only the owner edits).
     // Someone else's card can be picked up only to be told it is theirs.
     var drag = canDrag(c) ? ' draggable="true" data-drag="' + esc(c.id) + '" title="Drag to another column to move it"'
@@ -709,6 +716,8 @@
 
   /* ---------------- screen 3: your cards ---------------- */
   function quoteBlock(c) {
+    if (!c.meeting) return '<div class="quote-label">Where it came from: added by ' + esc(mname(c.addedBy)) + " on the board, " + esc(fmtDate(c.addedAt.slice(0, 10))) + "</div>";
+    if (!c.quote.length) return '<div class="quote-label">Where it came from: ' + esc(mtg(c.meeting).label) + "</div>";
     return '<div class="quote-label">Where it came from: ' + esc(mtg(c.meeting).label) + "</div>" +
       '<div class="quote">' + c.quote.map(function (q) {
         return '<div class="q"><time>' + esc(q.time) + "</time><b>" + esc(q.who ? mname(q.who) : (q.name || "Someone else")) + ":</b><span>“" + esc(q.text) + "”</span></div>";
@@ -716,8 +725,10 @@
   }
   function cardsScreen() {
     var list = myDrafts();
-    var head = '<div class="page-head"><div><h1>Cards from today\'s meeting</h1><p class="sub">' +
-      (list.length ? esc(mtg(list[0].meeting).label) + " · " + esc(fmtDate(mtg(list[0].meeting).date)) + " · " + list.length + " assigned to you, " + esc(mname(state.viewer)) : "Assigned to you, " + esc(mname(state.viewer))) +
+    var one = list.length && sameMeeting(list);
+    var head = '<div class="page-head"><div><h1>' + (list.length && !one ? "Cards assigned to you" : "Cards from today\'s meeting") + '</h1><p class="sub">' +
+      (one ? esc(mtg(list[0].meeting).label) + " · " + esc(fmtDate(mtg(list[0].meeting).date)) + " · " + list.length + " assigned to you, " + esc(mname(state.viewer))
+        : list.length ? list.length + " assigned to you, " + esc(mname(state.viewer)) : "Assigned to you, " + esc(mname(state.viewer))) +
       "</p></div></div>";
     if (!list.length) {
       var anyMeeting = state.rec.status === "done";
@@ -747,13 +758,13 @@
   }
   function confirmCard(c, alone) {
     return '<article class="panel confirm' + (alone ? " alone" : "") + '" data-card="' + esc(c.id) + '">' +
-      '<div class="confirm-top">' + (c.waiting ? '<span class="chip waiting">Waiting</span>' : '<span class="chip draft">Draft</span>') + "<span>" + esc(mtg(c.meeting).label) + " · " + esc(fmtDate(mtg(c.meeting).date)) + "</span></div>" +
+      '<div class="confirm-top">' + (c.waiting ? '<span class="chip waiting">Waiting</span>' : '<span class="chip draft">Draft</span>') + "<span>" + esc(fromLong(c)) + "</span></div>" +
       "<h2>" + esc(c.title) + "</h2>" +
       owner(c.owner, "lg") +
       '<dl class="facts"><dt>Priority</dt><dd>' + pchip(c.priority) + (c.suggested ? '<span class="reason">Suggested: ' + esc(c.suggested.reason) + "</span>" : "") + "</dd>" +
       "<dt>Due</dt><dd><b>" + esc(fmtDate(c.due)) + "</b></dd>" + checkToggle(c, false) + "</dl>" +
       quoteBlock(c) +
-      '<div class="ask"><p>Assigned to you from this meeting. Will you do it?</p><div class="btns">' +
+      '<div class="ask"><p>' + (c.meeting ? "Assigned to you from this meeting." : "Assigned to you by " + esc(mname(c.addedBy)) + ".") + " Will you do it?</p><div class=\"btns\">" +
       '<button class="btn btn-primary" data-act="yes" data-id="' + esc(c.id) + '">' + I.check(18) + "Yes</button>" +
       '<button class="btn" data-act="edit-draft" data-id="' + esc(c.id) + '">' + I.edit + "Edit</button>" +
       '<button class="btn" data-act="follow" data-id="' + esc(c.id) + '">Follow up</button>' +
@@ -763,6 +774,7 @@
     var stageOpts = ["todo", "doing"].concat(c.stage === "done" ? ["done"] : []);
     return '<div class="form">' +
       '<div class="field"><label for="f-title">Title</label><input id="f-title" name="title" value="' + esc(c.title) + '"></div>' +
+      (opts && opts.afterTitle ? opts.afterTitle : "") +
       '<div class="two"><div class="field"><label for="f-due">Due</label><input id="f-due" name="due" type="date" value="' + esc(c.due || "") + '"></div>' +
       '<div class="field"><label for="f-pri">Priority</label><select id="f-pri" name="priority">' + PRIORITIES.map(function (p) {
         return "<option" + (p === c.priority ? " selected" : "") + ">" + p + "</option>";
@@ -779,12 +791,61 @@
   }
   function draftEditor(c) {
     return '<article class="panel confirm" data-card="' + esc(c.id) + '">' +
-      '<div class="confirm-top"><span class="chip draft">Draft</span><span>Editing · ' + esc(mtg(c.meeting).label) + "</span></div>" +
+      '<div class="confirm-top"><span class="chip draft">Draft</span><span>Editing · ' + esc(fromShort(c)) + "</span></div>" +
       "<h2>Edit card</h2>" +
       '<form data-form="draft" data-id="' + esc(c.id) + '">' + fieldsForm(c) +
       quoteBlock(c) +
       '<div class="ask"><div class="form-actions"><button type="submit" class="btn btn-primary">' + I.check(18) + 'Save and confirm</button><button type="button" class="btn" data-act="cancel-edit">Cancel</button></div></div></form>' +
       deleteZone(c) + "</article>";
+  }
+
+  /* ---------------- screen 1b: new card, added by hand ---------------- */
+  function ownerHelp(id) {
+    if (!id) return "It goes on the board as Needs an owner, for someone to take on.";
+    if (id === state.viewer) return "It goes straight on the board as yours.";
+    return mname(id) + " is asked to confirm it on Your cards first, like a card from a meeting.";
+  }
+  function newCardScreen() {
+    var me = state.viewer;
+    var blank = { title: "", desc: "", due: "", priority: "Medium", stage: "todo", checkWhenDone: false, producesWork: false, suggested: null };
+    var opts = D.members.map(function (m) {
+      return '<option value="' + m.id + '"' + (m.id === me ? " selected" : "") + ">" + esc(m.name) + (m.id === me ? " (you)" : "") + "</option>";
+    }).join("") + '<option value="">Nobody yet (Needs an owner)</option>';
+    var ownerField = '<div class="field"><label for="f-owner">Who will do it?</label><select id="f-owner" name="owner">' + opts + "</select>" +
+      '<div class="help" data-owner-help aria-live="polite">' + esc(ownerHelp(me)) + "</div></div>";
+    return '<div class="page-head"><div><div class="crumbs"><a href="#/board">Board</a><span>›</span><span>New card</span></div><h1>New card</h1></div></div>' +
+      '<div class="card-layout"><div class="panel card-main"><form data-form="new">' + fieldsForm(blank, { stage: true, afterTitle: ownerField }) +
+      (ui.newErr ? '<p class="err" role="alert">' + esc(ui.newErr) + "</p>" : "") +
+      '<div class="form-actions" style="margin-top:18px"><button type="submit" class="btn btn-primary">' + I.plus + 'Add card</button><a class="btn" href="#/board">Cancel</a></div></form></div>' +
+      '<aside class="panel card-side"><div class="section-label">Who sees it</div><p class="side-note">A card for yourself goes straight on the board.</p>' +
+      '<p class="side-note">A card for someone else waits on their Your cards until they say they will do it, as cards from meetings do. They get the same reminder, and after 24 hours it shows on the board as Waiting for them.</p>' +
+      '<p class="side-note">With nobody chosen, it goes on the board as Needs an owner.</p></aside></div>';
+  }
+  function addCard(vals, ownerId) {
+    var at = tick(), me = state.viewer;
+    state.nextHand = (state.nextHand || 0) + 1;
+    var c = {
+      id: "H" + state.nextHand, title: vals.title, desc: vals.desc || "", due: vals.due || null, priority: vals.priority || "Medium",
+      stage: vals.stage === "doing" ? "doing" : "todo", owner: ownerId || null, draftOwner: ownerId || null,
+      meeting: null, fromMeeting: false, addedBy: me, addedAt: at,
+      status: !ownerId ? "needs-owner" : ownerId === me ? "confirmed" : "draft",
+      producesWork: !!vals.checkWhenDone, checkWhenDone: !!vals.checkWhenDone, evidence: [],
+      draftedClock: state.clock, suggested: null, quote: []
+    };
+    if (!ownerId) c.followedBy = null;
+    c.versions = [{ n: 1, at: at, by: me, fields: pick(c), note: "Added by " + mname(me) }];
+    c.history = [hist(at, !ownerId ? "Added by hand with no owner: on the board as Needs an owner"
+      : ownerId === me ? "Added by hand" : "Added by hand for " + mname(ownerId) + " to confirm", me, "By hand")];
+    state.cards.push(c);
+    ui.newErr = "";
+    save();
+    if (c.status === "draft") {
+      go("#/board");
+      toast("Sent to " + esc(mname(ownerId)) + " to confirm: " + esc(c.title));
+    } else {
+      setFlash(c.id); go("#/board");
+      toast((c.status === "needs-owner" ? "On the board as Needs an owner: " : "On the board: ") + esc(c.title) + ' <a href="#/card/' + esc(c.id) + '">View card</a>');
+    }
   }
 
   /* ---------------- screen 4: card ---------------- */
@@ -825,7 +886,7 @@
     if (c.status === "needs-owner" && SW.takeNeedsOwner) actions += '<button class="btn btn-primary" data-act="take" data-id="' + esc(c.id) + '">I\'ll take it</button>';
     var head = '<div class="page-head"><div>' + crumbs + "<h1>Card</h1></div>" + (actions ? '<div class="head-actions">' + actions + "</div>" : "") + "</div>";
     var ownerRow = c.status === "needs-owner"
-      ? '<div class="v"><span class="chip needs">Needs an owner</span></div><div class="reason" style="margin-top:6px">' + (c.followedBy ? "Followed up by " + esc(mname(c.followedBy)) : "Nobody took it on in the meeting") + "</div>"
+      ? '<div class="v"><span class="chip needs">Needs an owner</span></div><div class="reason" style="margin-top:6px">' + (c.followedBy ? "Followed up by " + esc(mname(c.followedBy)) : c.meeting ? "Nobody took it on in the meeting" : "Added by " + esc(mname(c.addedBy)) + " with no owner") + "</div>"
       : waiting ? '<div class="v">' + owner(c.owner, "lg") + '</div><div class="v" style="margin-top:8px"><span class="chip waiting">Waiting for ' + esc(mname(c.owner)) + "</span></div>"
       : '<div class="v">' + owner(c.owner, "lg") + "</div>";
     var sugg = c.suggested && c.suggested.priority !== c.priority ? '<span class="reason">Suggested ' + esc(c.suggested.priority) + "</span>" : "";
@@ -844,7 +905,7 @@
       '<div class="side-row"><div class="k">Due</div><div class="v"><b>' + esc(fmtDate(c.due)) + "</b></div></div>" +
       '<div class="side-row"><div class="k">Stage</div><div class="v">' + stage + "</div></div>" +
       checkRow +
-      '<div class="side-row"><div class="k">From</div><div class="v">' + esc(mtg(c.meeting).label) + " · " + esc(fmtDate(mtg(c.meeting).date)) + "</div></div>" +
+      '<div class="side-row"><div class="k">From</div><div class="v">' + esc(fromLong(c)) + "</div></div>" +
       "</aside></div>";
   }
   function diffText(prev, next) {
@@ -919,7 +980,8 @@
     var rows = [];
     state.cards.forEach(function (c) {
       // Someone else's draft is private until it shows on the board as Waiting (Q12).
-      if (c.status === "draft" && !c.waiting && c.owner !== state.viewer) return;
+      // (Whoever added a card by hand for someone else can see it, as they made it.)
+      if (c.status === "draft" && !c.waiting && c.owner !== state.viewer && c.addedBy !== state.viewer) return;
       c.history.forEach(function (h, i) { rows.push({ c: c, h: h, i: i }); });
     });
     rows.sort(function (a, b) { return a.h.at < b.h.at ? 1 : a.h.at > b.h.at ? -1 : (b.i - a.i); });
@@ -1257,6 +1319,11 @@
       return;
     }
     var vals = readForm(form);
+    if (kind === "new") {
+      if (!vals.title) { ui.newErr = "Give the card a title."; render(); restoreFocus("#f-title"); return; }
+      addCard(vals, form.elements.owner.value);
+      return;
+    }
     if (!vals.title) { toast("A card needs a title."); return; }
     if (kind === "draft") {
       applyEdit(c, vals, state.viewer);
@@ -1275,6 +1342,11 @@
 
   document.addEventListener("change", function (ev) {
     var act = ev.target.getAttribute("data-act");
+    if (ev.target.id === "f-owner") {
+      var oh = document.querySelector("[data-owner-help]");
+      if (oh) oh.textContent = ownerHelp(ev.target.value);
+      return;
+    }
     if (act === "spk-member") {
       var sp = state.rec.speakers[+ev.target.getAttribute("data-spk")];
       if (sp) { sp.member = ev.target.value; ui.namingErr = ""; save(); render(); }
@@ -1352,11 +1424,12 @@
       case "upload": body = uploadScreen(); break;
       case "cards": body = cardsScreen(); break;
       case "card": body = cardScreen(r.id, r.sub); break;
+      case "new": body = newCardScreen(); break;
       case "history": body = historyScreen(); break;
       default: body = boardScreen();
     }
     document.getElementById("app").innerHTML = topbar(r) + "<main>" + body + "</main>" + dialog();
-    var titles = { record: "Record transcript", upload: "Upload a transcript", cards: "Your cards", card: ui.screen || "Card", board: "Board", history: "Change history" };
+    var titles = { record: "Record transcript", upload: "Upload a transcript", cards: "Your cards", card: ui.screen || "Card", board: "Board", history: "Change history", "new": "New card" };
     document.title = (titles[r.name] || "Board") + " · " + APP;
     // Highlight a just-confirmed card once the board shows it, then let it go.
     if (ui.flash && Date.now() - ui.flashAt > 15000) ui.flash = null;
@@ -1373,7 +1446,7 @@
   }
 
   window.addEventListener("hashchange", function () {
-    ui.menu = false; ui.editing = null; ui.uploadErr = ""; ui.evidenceErr = ""; ui.evFile = null; ui.addMore = null;
+    ui.menu = false; ui.editing = null; ui.uploadErr = ""; ui.evidenceErr = ""; ui.newErr = ""; ui.evFile = null; ui.addMore = null;
     if (route().name !== "upload") ui.uploadText = null;
     var hadFocus = document.activeElement && document.activeElement !== document.body;
     render(); window.scrollTo(0, 0);

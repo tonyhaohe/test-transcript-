@@ -138,3 +138,16 @@ Design choices made while building, each tied to a decision:
 **Asked for.** At the author's request, tell the viewer when they try to drag another person's card, instead of nothing happening.
 
 **What came out.** Someone else's card on the board can now be picked up, but the drag is cancelled at once and a message says "This is (owner)'s card. Only they can move it." The card does not move, so only the owner still changes a card (Q13). "Needs an owner" cards have no owner and stay as they were.
+
+## 3 Dec 2026, evening: Add card
+
+**Asked for.** An "Add card" feature on the board, where you can assign people.
+
+**What came out.**
+- An "Add card" button on the board opens a New card page: title, "Who will do it?", due, priority, stage and description (the same fields as Edit).
+- "Who will do it?" starts on you. Your own card goes straight on the board. A card for someone else goes to their Your cards to confirm ("Assigned to you by Member A. Will you do it?"), with the same private reminder and "Waiting for" after 24 hours as cards from meetings. "Nobody yet" puts it on the board as Needs an owner. A line under the choice says which will happen.
+- Cards say where they came from: "Added by hand" on the board, "Added by Member A" on the card and in Change history. Whoever added a card for someone else sees it in Change history; other members do not until it is on the board.
+- One owner per card, as everywhere else in the app (open point 15).
+
+**Checked in a browser.** Adding with no title (asks for one), for yourself, for another member (they see it, confirm it, and it lands in the chosen column), with nobody, then Next day (shows as Waiting for), dragging your own added card, and no errors.
+

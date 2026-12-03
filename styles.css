@@ -437,3 +437,8 @@ main h1:focus { outline: none; }
 .summary .btn + .btn { margin-left: -8px; }
 .demo-note .linkish { font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .meter span { transition: none; } }
+
+/* ---------- new card ---------- */
+.side-note { font-size: 14px; color: var(--grey); margin: 8px 0 0; line-height: 1.5; }
+.card-main .err { color: var(--high); font-size: 14px; font-weight: 600; margin: 14px 0 0; }
+.page-head .head-actions .btn svg { margin-right: 2px; }
