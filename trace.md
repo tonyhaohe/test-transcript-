@@ -63,6 +63,34 @@ Requirements (slide 89): 1.1 store each task's progress; 1.2 assign people to ta
 | Panel retitles to "Cards drafted from this meeting" and shows each card's state | Q6 (title says what you are looking at) |
 | Note: "This demo has one scripted meeting. To record it again, choose Reset demo" | Q4 (scripted, same for every tester) |
 
+## Screen 2, live (switch `transcriber: "live"`, the default since 3 Dec)
+
+| Element | Traces to |
+|---|---|
+| Real laptop microphone; speech written out in the browser (Moonshine) | 1.6; 2.1; the author's request of 3 Dec for real transcription (open point 13) |
+| Each line labelled Speaker 1, 2 ... by how the voice sounds (WavLM voice fingerprints), with a numbered colour dot | Open point 10 (one laptop microphone, voice matching with no set-up); Q14 (no set-up screen) |
+| "Voices heard" panel with lines per speaker | Q6 (says what is happening); 1.6 |
+| Microphone level bar and "Writing up what was just said…" | Q6 (shows the app is hearing and working) |
+| "Getting ready" with download progress the first time | Q6; 2.2 (says why it waits, and that it happens once) |
+| "Start the app with server.py" panel when opened by double-click, with "Play the example meeting" | 2.2; Q4 (the scripted meeting stays available) |
+| Note that sound stays on the laptop and only the transcript goes to Claude | Q14 and open point 14 (consent) |
+| Warning when server.py has no API key or cannot be reached | Q6; 2.2 |
+| "Making cards" while Claude drafts | Q7; s94 "AI's role unclear" |
+| Cards with no owner named go straight to the board as "Needs an owner" ("Nobody took it on in the meeting") | Q11 |
+| "Record another meeting" (Meeting 4, 5 ...) | 1.1 (the board keeps growing across meetings) |
+
+## Screen 2c: Who is who? (live only)
+
+| Element | Traces to |
+|---|---|
+| Title "Who is who?" with the meeting and date | Q6 |
+| One panel per speaker: line count, their longest line, "Play this line", "Who is this?" with each member or "Someone else" | Open point 10; 1.2 (cards go to the right person) |
+| Choosing the same member for two speakers merges them | Open point 10 (grouping can split one person) |
+| Each transcript line can be moved to another speaker | Open point 10 (grouping can put a line with the wrong person) |
+| "Make cards" asks for every speaker to be named first | 1.2 |
+| "Discard this meeting", with a confirm dialog | Q6 (undoable choices are confirmed) |
+| Uploaded transcripts come here too, names matched to members where they agree | Q1 option c; 1.2 |
+
 ## Screen 2b: Upload a transcript
 
 | Element | Traces to |
