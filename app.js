@@ -13,17 +13,25 @@
 (function () {
   "use strict";
 
-  var D = window.DEMO;
+  var D = window.APP_DATA;
   var SW = D.SWITCHES || {};
   var APP = D.APP_NAME;
-  var STORE_KEY = "hifi-demo-state-v2";
+  /* Two boards that never mix: the real one, and the scripted demo (demo.js,
+     which can be deleted). Each has its own saved copy. Switching reloads. */
+  var X = window.DEMO_SCRIPT || null;
+  var SPACE_KEY = "consilium-space";
+  var SPACE = "real";
+  try { if (X && window.localStorage.getItem(SPACE_KEY) === "demo") SPACE = "demo"; } catch (e) { /* storage blocked */ }
+  var IN_DEMO = SPACE === "demo";
+  var STORE_KEY = IN_DEMO ? "consilium-demo-v1" : "consilium-board-v1";
+  var OLD_KEY = "hifi-demo-state-v2"; // before 3 Dec the two were saved together
   var STAGES = { todo: "To do", doing: "In progress", done: "Done" };
   var PRIORITIES = ["High", "Medium", "Low"];
   var PRANK = { High: 0, Medium: 1, Low: 2 };
   var FIELDS = ["title", "desc", "due", "priority", "stage", "checkWhenDone"];
   var DAY = 24 * 60;
   var FLAG_RULE = SW.checkRule === "flag";
-  var LIVE = SW.transcriber !== "demo";
+  var LIVE = !IN_DEMO; // the real board records live; the demo plays its script
   var SPEAKER_COLOURS = ["#475467", "#0E7490", "#9333EA", "#B45309", "#15803D", "#BE185D", "#1D4ED8", "#4D7C0F"];
   if (window.Transcriber) window.Transcriber.configure(D.LIVE || {});
 
@@ -60,14 +68,15 @@
   function hist(at, what, who, source) { return { at: at, what: what, who: who || null, source: source }; }
 
   function freshState() {
-    var cards = D.board.map(function (b) {
+    if (!IN_DEMO) return { v: 2, viewer: D.startViewer, skip: 0, meetings: {}, rec: idleRec(1), cards: [] };
+    var cards = X.board.map(function (b) {
       var c = clone(b);
       c.status = "confirmed";
       c.suggested = null;
       c.checkWhenDone = !!b.producesWork;
       c.evidence = [];
-      var label = D.meetings[b.meeting].label;
-      var drafted = D.meetings[b.meeting].date + "T" + b.quote[0].time;
+      var label = X.meetings[b.meeting].label;
+      var drafted = X.meetings[b.meeting].date + "T" + b.quote[0].time;
       c.versions = [{ n: 1, at: b.confirmedAt, by: b.owner, fields: pick(c), note: "Confirmed by " + mname(b.owner) }];
       c.history = [
         hist(drafted, "Drafted from " + label, null, label),
@@ -81,16 +90,30 @@
   }
   // A meeting not yet recorded. Live meetings keep their lines and speakers here.
   function idleRec(n) { return { status: "idle", source: null, heard: 0, meeting: n, mode: LIVE ? "live" : "demo", lines: [], speakers: [] }; }
+  // Before 3 Dec the real and demo boards were saved together. The real board
+  // takes over the cards made from real meetings or added by hand, and the
+  // meetings they came from; the scripted cards stay behind (the demo starts fresh).
+  function fromOldSave(s) {
+    var own = s.cards.filter(function (c) { return /^[LH]/.test(c.id); });
+    var max = 0;
+    own.forEach(function (c) { if (c.meeting) max = Math.max(max, c.meeting); });
+    Object.keys(s.meetings || {}).forEach(function (k) { if (s.meetings[k] && s.meetings[k].date) max = Math.max(max, +k); });
+    return { v: 2, viewer: s.viewer || D.startViewer, clock: s.clock, skip: s.skip || 0, meetings: s.meetings || {}, rec: idleRec(max + 1), cards: own, nextHand: s.nextHand };
+  }
   function load() {
     try {
       var raw = window.localStorage.getItem(STORE_KEY);
+      if (!raw && !IN_DEMO) {
+        var old = window.localStorage.getItem(OLD_KEY);
+        if (old) { var o = JSON.parse(old); if (o && o.v === 2) raw = JSON.stringify(fromOldSave(o)); }
+      }
       if (raw) {
         var s = JSON.parse(raw);
         if (s && s.v === 2) {
           // A reload during playback cannot resume the scripted audio: start that meeting again.
           // A live recording cannot resume after a reload either; a meeting being
           // drafted goes back to Who is who, with its transcript kept.
-          var n = s.rec.meeting || 3;
+          var n = s.rec.meeting || (IN_DEMO ? 3 : 1);
           if (s.rec.mode === "live") {
             if (s.rec.status === "making") s.rec.status = "naming";
             else if (s.rec.status === "loading" || s.rec.status === "recording" || s.rec.status === "stopping") s.rec = idleRec(n);
@@ -132,11 +155,11 @@
 
   function cardById(id) { for (var i = 0; i < state.cards.length; i++) if (state.cards[i].id === id) return state.cards[i]; return null; }
   function myDrafts() { return state.cards.filter(function (c) { return c.status === "draft" && c.owner === state.viewer; }); }
-  function lineById(id) { for (var i = 0; i < D.transcript.length; i++) if (D.transcript[i].id === id) return D.transcript[i]; return null; }
+  function lineById(id) { for (var i = 0; i < X.transcript.length; i++) if (X.transcript[i].id === id) return X.transcript[i]; return null; }
   function draftReady(d, heard) { return Math.max.apply(null, d.lines) <= heard; }
   // Meetings: the scripted ones in data.js, plus any recorded live.
-  function mtg(n) { return (state.meetings && state.meetings[n]) || D.meetings[n] || { label: "Meeting " + n, date: now().slice(0, 10) }; }
-  function curNo() { return state.rec.meeting || 3; }
+  function mtg(n) { return (state.meetings && state.meetings[n]) || (IN_DEMO && X.meetings[n]) || { label: "Meeting " + n, date: now().slice(0, 10) }; }
+  function curNo() { return state.rec.meeting || (IN_DEMO ? 3 : 1); }
   function cur() { return mtg(curNo()); }
   function isLive() { return state.rec.mode === "live"; }
   // Where a card came from: a meeting, or added by hand on the board.
@@ -203,19 +226,25 @@
         }).join("") +
         '<hr><div class="menu-label">Now: ' + esc(fmtStamp(now())) + (state.skip ? " (" + state.skip / DAY + (state.skip === DAY ? " day" : " days") + " skipped)" : "") + "</div>" +
         (state.rec.status === "done" || state.cards.some(function (c) { return c.fromMeeting || c.status === "draft"; }) ? '<button class="menu-reset" role="menuitem" data-act="next-day">Next day (skip 24 hours)</button>' : '<div class="menu-note">Next day appears once a meeting is in.</div>') +
-        '<button class="menu-reset" role="menuitem" data-act="ask-reset">Reset demo</button></div>';
+        (state.skip && !IN_DEMO ? '<button class="menu-reset" role="menuitem" data-act="clear-skip">Back to today</button>' : "") +
+        (IN_DEMO ? '<button class="menu-reset" role="menuitem" data-act="ask-reset">Reset demo</button>' : "") + "</div>";
     }
+    // The way between the real board and the demo, which is kept apart.
+    var spaceBtn = !X ? "" : IN_DEMO
+      ? '<button class="btn btn-sm space-btn" data-act="space-real">Leave demo</button>'
+      : '<button class="btn btn-sm btn-ghost space-btn" data-act="space-demo" title="The scripted example, kept apart from this board">View demo</button>';
     return '<header class="topbar">' +
-      '<a class="brand" href="#/board"><span class="brand-mark">' + I.mark + '</span><span><div class="brand-name">' + esc(APP) + '</div><div class="brand-team">' + esc(D.team) + "</div></span></a>" +
+      '<a class="brand" href="#/board"><span class="brand-mark">' + I.mark + '</span><span><div class="brand-name">' + esc(APP) + (IN_DEMO ? ' <span class="demo-tag">Demo</span>' : "") + '</div><div class="brand-team">' + esc(D.team) + "</div></span></a>" +
       '<nav class="nav" aria-label="Main">' +
       '<a href="#/board"' + (r.name === "board" || r.name === "card" || r.name === "new" ? ' aria-current="page"' : "") + ">Board</a>" +
       '<a href="#/cards"' + (r.name === "cards" ? ' aria-current="page"' : "") + ">Your cards" + (n ? ' <span class="badge" aria-label="' + n + ' waiting">' + n + "</span>" : "") + "</a>" +
       '<a href="#/history"' + (r.name === "history" ? ' aria-current="page"' : "") + ">Change history</a>" +
       "</nav>" +
-      '<div class="spacer"></div>' + recBtn +
+      '<div class="spacer"></div>' + spaceBtn + recBtn +
       '<div class="viewer"><button class="viewer-btn" aria-haspopup="menu" aria-expanded="' + ui.menu + '" data-act="menu">' + avatar(me) +
       '<span class="viewer-text"><small>Viewing as</small><b>' + esc(mname(me)) + "</b></span>" + I.chev + "</button>" + menu + "</div>" +
-      "</header>";
+      "</header>" +
+      (IN_DEMO ? '<div class="demo-bar" role="note"><b>You are in the demo.</b> A scripted example, the same for every tester. Nothing here touches your real board. <button class="linkish" data-act="space-real">Back to the real board</button></div>' : "");
   }
 
   /* ---------------- private reminder (decision Q12) ---------------- */
@@ -249,7 +278,9 @@
       var tiles = list.map(tile).join("") || '<div class="column-empty">No cards</div>';
       return '<section class="column" data-stage="' + st + '" aria-label="' + STAGES[st] + '"><div class="column-head"><h2>' + STAGES[st] + '</h2><span class="count">' + list.length + "</span></div>" + tiles + "</section>";
     }).join("");
-    return '<div class="page-head"><div><h1>Board</h1></div><div class="head-actions"><a class="btn" href="#/new">' + I.plus + "Add card</a></div></div>" + reminder("board") + '<div class="board">' + cols + "</div>";
+    var empty = !IN_DEMO && !state.cards.length
+      ? '<div class="notice" role="status"><span class="ic">' + I.inbox.replace(/28/g, "20") + '</span><div><b>This is your team\'s board.</b> Record a meeting or add a card to start.' + (X ? ' To see how it looks in use, <button class="linkish" data-act="space-demo">view the demo</button>.' : "") + "</div></div>" : "";
+    return '<div class="page-head"><div><h1>Board</h1></div><div class="head-actions"><a class="btn" href="#/new">' + I.plus + "Add card</a></div></div>" + empty + reminder("board") + '<div class="board">' + cols + "</div>";
   }
   function tile(c) {
     var needs = c.status === "needs-owner";
@@ -273,10 +304,10 @@
     if (isLive()) return window.Transcriber ? Transcriber.clock(Transcriber.elapsed()) : "00:00";
     // The scripted meeting (14:20 to about 14:38) plays back in about 38 seconds.
     // The clock is interpolated between the transcript's own time stamps, so it never runs ahead of them.
-    var e = state.rec.status === "recording" ? (Date.now() - state.rec.startedAt) / 1000 : (state.rec.heard ? D.meetingEndAt : 0);
-    var start = toMin(D.meetingStart);
-    var pts = [[0, 0]].concat(D.transcript.map(function (l) { return [l.at, (toMin(l.time) - start) * 60 + 30]; }));
-    pts.push([D.meetingEndAt, pts[pts.length - 1][1] + 20]);
+    var e = state.rec.status === "recording" ? (Date.now() - state.rec.startedAt) / 1000 : (state.rec.heard ? X.meetingEndAt : 0);
+    var start = toMin(X.meetingStart);
+    var pts = [[0, 0]].concat(X.transcript.map(function (l) { return [l.at, (toMin(l.time) - start) * 60 + 30]; }));
+    pts.push([X.meetingEndAt, pts[pts.length - 1][1] + 20]);
     var sec = pts[pts.length - 1][1];
     for (var k = 1; k < pts.length; k++) {
       if (e <= pts[k][0]) { var a = pts[k - 1], b = pts[k]; sec = a[1] + (b[1] - a[1]) * (e - a[0]) / (b[0] - a[0]); break; }
@@ -285,8 +316,8 @@
     return (m < 10 ? "0" : "") + m + ":" + (s2 < 10 ? "0" : "") + s2;
   }
   function toMin(hhmm) { var p = hhmm.split(":"); return +p[0] * 60 + +p[1]; }
-  function heardLines() { return D.transcript.filter(function (l) { return l.id <= state.rec.heard; }); }
-  function readyDrafts() { var h = state.rec.heard; return D.drafts.filter(function (d) { return draftReady(d, h); }); }
+  function heardLines() { return X.transcript.filter(function (l) { return l.id <= state.rec.heard; }); }
+  function readyDrafts() { var h = state.rec.heard; return X.drafts.filter(function (d) { return draftReady(d, h); }); }
 
   function recordScreen() {
     if (isLive()) return liveScreen();
@@ -318,8 +349,7 @@
         (r.source === "upload" ? "From an uploaded transcript. " : "Recorded on this laptop. ") +
         drafts.length + " cards drafted for " + Object.keys(owners).length + " people. Each owner confirms their own.</p></div><span class=\"spacer\"></span>" +
         (mine ? '<a class="btn btn-primary" href="#/cards">Confirm your cards (' + mine + ")</a>" : '<a class="btn" href="#/board">Go to the board</a>') + "</div>" +
-        (LIVE ? '<p class="demo-note">That was the example meeting. <button class="linkish" data-act="rec-new">Record a real meeting</button>, or choose Reset demo in the Viewing as menu to play it again.</p>'
-          : '<p class="demo-note">This demo has one scripted meeting. To record it again, choose Reset demo in the Viewing as menu.</p>');
+        '<p class="demo-note">This demo has one scripted meeting. To play it again, choose Reset demo in the Viewing as menu.</p>';
     }
     var newFrom = ui.lastHeard;
     var lineHtml = lines.map(function (l) {
@@ -347,12 +377,12 @@
     return '<span class="chip Low">Deleted</span>';
   }
   function sampleTranscript() {
-    return D.transcript.map(function (l) { return "[" + l.time + "] " + mname(l.who) + ": " + l.text; }).join("\n");
+    return X.transcript.map(function (l) { return "[" + l.time + "] " + mname(l.who) + ": " + l.text; }).join("\n");
   }
   function uploadScreen() {
     if (state.rec.status !== "idle") return recordScreen();
     if (isLive() && !liveReady()) return '<div class="page-head"><div><h1>Upload a transcript</h1></div></div><div class="panel rec-start"><h2>Start the app with server.py to upload</h2><p>Cards are drafted by Claude through server.py. In this folder run <code>python3 server.py</code>, then open <b>http://localhost:8000</b>.</p></div>';
-    if (ui.uploadText === null) ui.uploadText = sampleTranscript();
+    if (ui.uploadText === null) ui.uploadText = IN_DEMO ? sampleTranscript() : "";
     return '<div class="page-head"><div><div class="crumbs"><a href="#/record">Record transcript</a><span>›</span><span>Upload</span></div><h1>Upload a transcript</h1><p class="sub">' + esc(cur().label) + " · " + esc(fmtDate(cur().date)) + "</p></div></div>" +
       '<div class="panel upload"><p class="hint">Paste a transcript from another tool, or choose a text file. Each line needs the speaker\'s name, so cards go to the right person.</p>' +
       '<label class="sr-only" for="up-text">Transcript</label><textarea id="up-text" spellcheck="false">' + esc(ui.uploadText) + "</textarea>" +
@@ -374,7 +404,7 @@
       if (state.rec.status !== "recording") { clearInterval(recTimer); return; }
       var e = (Date.now() - state.rec.startedAt) / 1000;
       var heard = 0;
-      D.transcript.forEach(function (l) { if (l.at <= e) heard = l.id; });
+      X.transcript.forEach(function (l) { if (l.at <= e) heard = l.id; });
       var nodes = document.querySelectorAll("[data-rec-clock]");
       for (var i = 0; i < nodes.length; i++) nodes[i].textContent = meetingClock();
       if (heard !== state.rec.heard) {
@@ -382,7 +412,7 @@
         // Only the record screen changes; elsewhere just the clock text updates, so typing is never lost.
         if (route().name === "record") renderKeepScroll();
       }
-      if (e >= D.meetingEndAt + 1.5 && route().name === "record") {
+      if (e >= X.meetingEndAt + 1.5 && route().name === "record") {
         // Meeting over: nudge towards Stop without stopping by itself.
         var stop = document.querySelector('[data-act="rec-stop"]');
         if (stop && !stop.classList.contains("ready")) { stop.classList.add("ready"); }
@@ -391,7 +421,7 @@
   }
   function stopRecording(source) {
     clearInterval(recTimer);
-    if (source === "upload") state.rec = { status: "making", source: "upload", heard: D.transcript.length, meeting: 3, mode: "demo", lines: [], speakers: [] };
+    if (source === "upload") state.rec = { status: "making", source: "upload", heard: X.transcript.length, meeting: 3, mode: "demo", lines: [], speakers: [] };
     else { state.rec.status = "making"; }
     render();
     setTimeout(function () {
@@ -445,10 +475,9 @@
     if (!health.ai) out += '<p class="warn-line">Card drafting is off: there is no Claude API key. Add ANTHROPIC_API_KEY to the .env file next to server.py and restart it (see the README).</p>';
     return out;
   }
-  // The scripted meeting is offered only where it fits: Meeting 3, not yet recorded.
+  // The scripted example meeting lives in the demo, apart from this board.
   function demoOffer() {
-    var used = state.cards.some(function (c) { return c.meeting === 3 && c.fromMeeting; });
-    return curNo() === 3 && !used ? '<div class="alt">Or <button class="linkish" data-act="rec-demo">play the example meeting</button> instead (scripted, the same for every tester).</div>' : "";
+    return X ? '<div class="alt">To see the scripted example meeting, <button class="linkish" data-act="space-demo">open the demo</button>.</div>' : "";
   }
 
   function liveScreen() {
@@ -683,7 +712,7 @@
   }
   function newMeeting() {
     var max = curNo();
-    Object.keys(D.meetings).concat(Object.keys(state.meetings)).forEach(function (k) { max = Math.max(max, +k); });
+    Object.keys(IN_DEMO ? X.meetings : {}).concat(Object.keys(state.meetings)).forEach(function (k) { max = Math.max(max, +k); });
     state.cards.forEach(function (c) { max = Math.max(max, c.meeting || 0); });
     state.rec = idleRec(max + 1);
     save(); render(); focusTitle();
@@ -980,7 +1009,7 @@
 
   /* ---------------- screen 5: mark done with the evidence check (decision Q9) ---------------- */
   function scriptedCheck(c) {
-    var s = D.checks[c.id] || D.checks["default"];
+    var s = (IN_DEMO && X.checks[c.id]) || D.checks["default"];
     var attempt = c.checkAttempts || 0;
     return (attempt > 0 && s.after) ? s.after : s.first;
   }
@@ -1206,6 +1235,7 @@
         render();
         break;
       case "do-reset":
+        if (!IN_DEMO) break;
         clearInterval(recTimer);
         if (window.Transcriber) Transcriber.cancel();
         try { window.localStorage.removeItem(STORE_KEY); } catch (e) { /* ignore */ }
@@ -1215,11 +1245,19 @@
       case "close-dialog": ui.dialog = null; render(); restoreFocus(ui.dialogReturn); break;
       case "rec-start": if (isLive()) { if (liveReady()) startLive(); } else startRecording(); break;
       case "rec-stop": stopRecording("record"); break;
-      case "rec-demo":
-        // The scripted meeting, for user tests where every tester must see the same thing (Q4).
-        if (curNo() !== 3 || state.rec.status !== "idle") break;
-        state.rec = idleRec(3); state.rec.mode = "demo";
-        startRecording();
+      case "space-demo":
+      case "space-real":
+        var busyRec = ["loading", "recording", "stopping", "making"].indexOf(state.rec.status) >= 0;
+        if (busyRec) { ui.menu = false; render(); toast("Finish or cancel the recording first."); break; }
+        if (act === "space-demo" && !X) break;
+        try { window.localStorage.setItem(SPACE_KEY, act === "space-demo" ? "demo" : "real"); } catch (e) { toast("This browser blocks saving, so the demo cannot open."); break; }
+        if (window.Transcriber) Transcriber.cancel();
+        location.hash = "#/board";
+        location.reload();
+        break;
+      case "clear-skip":
+        state.skip = 0; ui.menu = false; save(); render();
+        toast("Back to today: " + esc(fmtStamp(now())) + ".");
         break;
       case "live-cancel": if (window.Transcriber) Transcriber.cancel(); state.rec = idleRec(curNo()); save(); render(); break;
       case "live-stop": if (state.rec.status === "recording") stopLive(); break;

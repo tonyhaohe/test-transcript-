@@ -20,6 +20,17 @@ Requirements (slide 89): 1.1 store each task's progress; 1.2 assign people to ta
 | "Now: …" (the real time, with any skipped days) and "Next day (skip 24 hours)" inside that menu | Q12 and Q2 ("a Next day button in the demo"); real times since 3 Dec, the author's request |
 | Plain page title on each screen | Q6 |
 
+## The real board and the demo (since 3 Dec)
+
+| Element | Traces to |
+|---|---|
+| "View demo" in the top bar opens the scripted demo; "Leave demo" and "Back to the real board" return | Q4 (the scripted demo stays as a reference point); the author's request of 3 Dec to keep it apart from the real board |
+| Yellow bar "You are in the demo …" and a "Demo" tag next to the name | Q6 (always clear which board you are on) |
+| Separate saved boards: nothing done in one appears in the other | The author's request of 3 Dec (not mixed) |
+| The demo lives in `demo.js`; deleting it removes the demo and its button | The author's request of 3 Dec (removable) |
+| Real board starts empty, with "This is your team's board. Record a meeting or add a card to start." | Q6; 2.2 |
+| "Reset demo" only in the demo; on the real board, "Back to today" clears skipped days | Q4 (same start for every tester); the real board is never wiped by a reset |
+
 ## Screen 1: Board
 
 | Element | Traces to |
@@ -75,7 +86,7 @@ Requirements (slide 89): 1.1 store each task's progress; 1.2 assign people to ta
 | Summary "Meeting 3 is in ... 8 cards drafted for 5 people. Each owner confirms their own." | Q7; 1.2; 1.7 |
 | "Confirm your cards (4)" button | Q2 (flow Record to Your cards); 1.7 |
 | Panel retitles to "Cards drafted from this meeting" and shows each card's state | Q6 (title says what you are looking at) |
-| Note: "This demo has one scripted meeting. To record it again, choose Reset demo" | Q4 (scripted, same for every tester) |
+| Note (in the demo): "This demo has one scripted meeting. To play it again, choose Reset demo" | Q4 (scripted, same for every tester) |
 
 ## Screen 2, live (switch `transcriber: "live"`, the default since 3 Dec)
 
@@ -87,7 +98,7 @@ Requirements (slide 89): 1.1 store each task's progress; 1.2 assign people to ta
 | "Voices heard" panel with lines per speaker | Q6 (says what is happening); 1.6 |
 | Microphone level bar and "Writing up what was just said…" | Q6 (shows the app is hearing and working) |
 | "Getting ready" while it connects | Q6 (says why it waits) |
-| "Start the app with server.py" panel when opened by double-click, with "Play the example meeting" | 2.2; Q4 (the scripted meeting stays available) |
+| "Start the app with server.py" panel when opened by double-click, with a link to the demo | 2.2; Q4 (the scripted meeting stays available, in the demo) |
 | Note that the recording goes to AssemblyAI and the transcript to Claude | Q14 and open point 14 (consent) |
 | Warning when server.py is missing either API key or cannot be reached | Q6; 2.2 |
 | If the final pass fails, the live transcript is kept, with a note saying so | 1.5 (a meeting is never lost) |
