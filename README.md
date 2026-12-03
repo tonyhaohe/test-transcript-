@@ -54,7 +54,7 @@ Use the **Viewing as** menu (top right) to switch member. **Next day** and **Res
 - **Privacy:** the recording goes to AssemblyAI, and the written transcript with the names chosen on Who is who? goes to Claude. The API keys stay in `server.py`; the browser only gets a 60-second token to open the live stream.
 - **Browser:** Chrome or Edge.
 - **Telling voices apart is good, not perfect.** One laptop microphone in a room, or people talking over each other, can put words with the wrong speaker. Who is who? is where you fix that. If one person is often split into two speakers, lower `maxSpeakers` in `data.js`.
-- **Dates:** cards' due dates are worked out from the meeting's date on the app's demo clock (it starts on Tue 1 Dec and moves with Next day).
+- **Dates:** cards' due dates are worked out from the date the meeting was recorded.
 - Settings: the live model and `maxSpeakers` are in `data.js`; set `ASSEMBLYAI_MODEL` or `CLAUDE_MODEL` before starting `server.py` to use other models.
 
 ## Switches (decisions not made yet)
@@ -79,7 +79,7 @@ Which cards "produce a piece of work" (`producesWork: true` in `data.js`): cards
 | Switching member with "Viewing as" | |
 | Upload: pasting text or choosing a file. Live, the cards come from what you upload. | In demo mode, whatever you upload, the cards come from the scripted meeting |
 | Adding evidence: pasting a link or choosing a file (only its name is kept) | The evidence check result: whatever you add, the result is the one written in `data.js` (`checks`) |
-| | Time: the app's clock starts at Tue 1 Dec 14:40, moves on a minute per action, and "Next day" adds 24 hours |
+| Time: the real date and time on this laptop. "Next day" (Viewing as menu) adds 24 hours on top, to try the reminder without waiting; Reset clears it | |
 | | The reminder: shown in the app only, no email or phone notice |
 
 Planted mis-hearing (example meeting only): Member A said "next Thursday"; the transcript heard "next Tuesday", so the room booking is due Tue 8 Dec instead of Thu 10 Dec. (It is new, not the lo-fi's, because Phase 5 uses the same testers.)

@@ -77,7 +77,7 @@
       else if (b.stage === "doing") c.history.push(hist(b.confirmedAt.slice(0, 10) + "T18:30", "Moved to In progress", b.owner, "By hand"));
       return c;
     });
-    return { v: 2, viewer: D.startViewer, clock: 0, meetings: {}, rec: idleRec(3), cards: cards };
+    return { v: 2, viewer: D.startViewer, skip: 0, meetings: {}, rec: idleRec(3), cards: cards };
   }
   // A meeting not yet recorded. Live meetings keep their lines and speakers here.
   function idleRec(n) { return { status: "idle", source: null, heard: 0, meeting: n, mode: LIVE ? "live" : "demo", lines: [], speakers: [] }; }
@@ -98,6 +98,16 @@
           if (!s.rec.meeting) s.rec.meeting = n;
           if (!s.rec.mode) s.rec.mode = "demo";
           if (!s.meetings) s.meetings = {};
+          if (s.clock !== undefined) {
+            // Saved before real time: draft times were minutes on the old demo
+            // clock, which started at Tue 1 Dec 2026, 14:40.
+            s.cards.forEach(function (c) {
+              if (c.draftedClock !== undefined && !c.draftedAt) c.draftedAt = addMinutes("2026-12-01T14:40", c.draftedClock);
+              delete c.draftedClock;
+            });
+            delete s.clock;
+          }
+          if (s.skip === undefined) s.skip = 0;
           return s;
         }
       }
@@ -106,14 +116,19 @@
   }
   function save() { try { window.localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
 
-  function stampAt(clock) {
-    var base = new Date(D.clockStart + ":00");
-    base.setMinutes(base.getMinutes() + clock);
+  /* Time: the real date and time on this laptop. "Next day" in the Viewing as
+     menu adds 24 hours on top (state.skip, in minutes), to try the reminder
+     without waiting a day; Reset clears it. Stamps are local time,
+     "YYYY-MM-DDTHH:MM:SS". */
+  function stamp(d) {
     var p = function (n) { return (n < 10 ? "0" : "") + n; };
-    return base.getFullYear() + "-" + p(base.getMonth() + 1) + "-" + p(base.getDate()) + "T" + p(base.getHours()) + ":" + p(base.getMinutes());
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "T" + p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds());
   }
-  function now() { return stampAt(state.clock); }
-  function tick() { state.clock += 1; return now(); }
+  function toDate(iso) { return new Date(iso.length === 16 ? iso + ":00" : iso); }
+  function addMinutes(iso, m) { var d = toDate(iso); d.setMinutes(d.getMinutes() + m); return stamp(d); }
+  function minutesBetween(a, b) { return (toDate(b) - toDate(a)) / 60000; }
+  function now() { return stamp(new Date(Date.now() + (state.skip || 0) * 60000)); }
+  function tick() { return now(); }
 
   function cardById(id) { for (var i = 0; i < state.cards.length; i++) if (state.cards[i].id === id) return state.cards[i]; return null; }
   function myDrafts() { return state.cards.filter(function (c) { return c.status === "draft" && c.owner === state.viewer; }); }
@@ -186,7 +201,7 @@
           var on = m.id === me;
           return '<button role="menuitemradio" aria-checked="' + on + '" data-act="viewer" data-id="' + m.id + '">' + avatar(m.id, "sm") + esc(m.name) + (on ? '<span class="tick">' + I.check(16) + "</span>" : "") + "</button>";
         }).join("") +
-        '<hr><div class="menu-label">Demo time: ' + esc(fmtStamp(now())) + "</div>" +
+        '<hr><div class="menu-label">Now: ' + esc(fmtStamp(now())) + (state.skip ? " (" + state.skip / DAY + (state.skip === DAY ? " day" : " days") + " skipped)" : "") + "</div>" +
         (state.rec.status === "done" || state.cards.some(function (c) { return c.fromMeeting || c.status === "draft"; }) ? '<button class="menu-reset" role="menuitem" data-act="next-day">Next day (skip 24 hours)</button>' : '<div class="menu-note">Next day appears once a meeting is in.</div>') +
         '<button class="menu-reset" role="menuitem" data-act="ask-reset">Reset demo</button></div>';
     }
@@ -210,7 +225,8 @@
     var list = myDrafts();
     if (!list.length) return "";
     var waiting = list.filter(function (c) { return c.waiting; }).length;
-    var deadline = fmtStamp(stampAt(Math.min.apply(null, list.map(function (c) { return c.draftedClock; })) + DAY));
+    var first = list.map(function (c) { return c.draftedAt; }).sort()[0];
+    var deadline = fmtStamp(addMinutes(first, DAY));
     var n = list.length, cards = n === 1 ? "1 card" : n + " cards";
     var msg = waiting
       ? (waiting === n ? (n === 1 ? "This card has" : "These cards have") : waiting + " of these cards have") + " waited more than 24 hours, so the board now shows " + (waiting === 1 ? "it" : "them") + " as Waiting for " + esc(mname(state.viewer)) + "."
@@ -386,7 +402,7 @@
           id: d.id, title: d.title, desc: d.desc, due: d.due, priority: d.priority, stage: "todo",
           owner: d.owner, draftOwner: d.owner, meeting: 3, fromMeeting: true, status: "draft",
           producesWork: !!d.producesWork, checkWhenDone: !!d.producesWork, evidence: [],
-          draftedClock: state.clock,
+          draftedAt: at,
           suggested: { priority: d.priority, reason: d.reason, check: !!d.producesWork },
           quote: d.lines.map(function (id) { var l = lineById(id); return { who: l.who, time: l.time, text: l.text }; })
         };
@@ -655,7 +671,7 @@
       var c = {
         id: "L" + n + "-" + (k + 1), title: d.title, desc: d.desc, due: d.due, priority: d.priority, stage: "todo",
         owner: d.owner, draftOwner: d.owner, meeting: n, fromMeeting: true, status: d.owner ? "draft" : "needs-owner",
-        producesWork: !!d.producesWork, checkWhenDone: !!d.producesWork, evidence: [], draftedClock: state.clock,
+        producesWork: !!d.producesWork, checkWhenDone: !!d.producesWork, evidence: [], draftedAt: at,
         suggested: { priority: d.priority, reason: d.reason, check: !!d.producesWork }, quote: quote
       };
       if (!d.owner) c.followedBy = null;
@@ -702,12 +718,12 @@
 
   /* ---------------- time passing (demo control) ---------------- */
   function nextDay() {
-    state.clock += DAY;
+    state.skip = (state.skip || 0) + DAY;
     var late = 0;
     state.cards.forEach(function (c) {
-      if (c.status === "draft" && !c.waiting && state.clock - c.draftedClock >= DAY) {
+      if (c.status === "draft" && !c.waiting && c.draftedAt && minutesBetween(c.draftedAt, now()) >= DAY) {
         c.waiting = true; late++;
-        c.history.push(hist(stampAt(c.draftedClock + DAY), "Not confirmed after 24 hours: shown on the board as Waiting for " + mname(c.owner), null, "24 hours passed"));
+        c.history.push(hist(addMinutes(c.draftedAt, DAY), "Not confirmed after 24 hours: shown on the board as Waiting for " + mname(c.owner), null, "24 hours passed"));
       }
     });
     save();
@@ -830,7 +846,7 @@
       meeting: null, fromMeeting: false, addedBy: me, addedAt: at,
       status: !ownerId ? "needs-owner" : ownerId === me ? "confirmed" : "draft",
       producesWork: !!vals.checkWhenDone, checkWhenDone: !!vals.checkWhenDone, evidence: [],
-      draftedClock: state.clock, suggested: null, quote: []
+      draftedAt: at, suggested: null, quote: []
     };
     if (!ownerId) c.followedBy = null;
     c.versions = [{ n: 1, at: at, by: me, fields: pick(c), note: "Added by " + mname(me) }];
@@ -888,7 +904,7 @@
       toast("You own this card now: " + esc(c.title));
     } else {
       // Like any card given to someone: they confirm it first, with the usual reminder (Q7, Q12).
-      c.status = "draft"; c.waiting = false; c.draftedClock = state.clock; c.assignedBy = me;
+      c.status = "draft"; c.waiting = false; c.draftedAt = at; c.assignedBy = me;
       c.history.push(hist(at, "Given to " + mname(ownerId) + " by " + mname(me) + ", to confirm", me, "By hand"));
       save(); go("#/board");
       toast("Sent to " + esc(mname(ownerId)) + " to confirm: " + esc(c.title));
@@ -1423,7 +1439,7 @@
   function dialog() {
     if (!ui.dialog) return "";
     if (ui.dialog.kind === "reset") {
-      return '<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Reset the demo?</h2><p>The board goes back to how it was before Meeting 3, and the demo time goes back to Tue 1 Dec, so the next tester starts from the same place.</p><div class="row"><button class="btn" data-act="close-dialog">Cancel</button><button class="btn btn-primary" data-act="do-reset">Reset demo</button></div></div></div>';
+      return '<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Reset the demo?</h2><p>The board goes back to how it was before Meeting 3, and any skipped days are cleared, so the next tester starts from the same place.</p><div class="row"><button class="btn" data-act="close-dialog">Cancel</button><button class="btn btn-primary" data-act="do-reset">Reset demo</button></div></div></div>';
     }
     if (ui.dialog.kind === "discard") {
       return '<div class="scrim"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dlg-t"><h2 id="dlg-t">Discard this meeting?</h2><p>The transcript is thrown away and no cards are drafted. This cannot be undone.</p><div class="row"><button class="btn" data-act="close-dialog">Cancel</button><button class="btn btn-danger" data-act="do-discard">Discard meeting</button></div></div></div>';

@@ -159,3 +159,11 @@ Design choices made while building, each tied to a decision:
 
 **Checked in a browser.** Taking a card yourself; giving one to another member, who sees and can follow it up; a third member then taking it; a followed-up card from the example meeting given to someone else; Next day showing it as Waiting for. No errors.
 
+## 3 Dec 2026, evening: real times
+
+**Asked for.** Make the times in Change history (and everywhere else) work properly.
+
+**What came out.** The pretend clock (starting Tue 1 Dec 14:40, one minute per action) is gone. Every change is stamped with the real date and time, to the second, so Change history shows when things really happened and in the right order. Reminder deadlines are 24 real hours after a card was drafted or given to someone. "Next day" still skips 24 hours on top of real time, to try the reminder without waiting; the Viewing as menu shows how many days are skipped, and Reset clears them. New meetings are dated the day they are recorded, so Claude works out due dates ("by Friday") from the real date. Saved boards from before are converted; their earlier entries keep the old pretend times.
+
+**Checked in a browser** with a fixed clock: stamps and order in Change history, the reminder deadline, Next day (Waiting for appears, stamped 24 hours after), Reset, and converting a board saved before this change. The earlier tests (add card, assign owner, versions and Restore, drag and drop) still pass.
+

@@ -17,7 +17,7 @@ Requirements (slide 89): 1.1 store each task's progress; 1.2 assign people to ta
 | Button turns red with "Recording" and a running time while a meeting records | 1.6; Q6 (makes clear what is happening) |
 | "Viewing as" menu to switch member | Q13 (owner-only Edit needs a way to switch person); Q2 and Q4 (log-in is faked) |
 | "Reset demo" inside that menu | Q4 (same start for every tester) |
-| "Demo time" and "Next day (skip 24 hours)" inside that menu | Q12 and Q2 ("a Next day button in the demo": time passing is faked) |
+| "Now: …" (the real time, with any skipped days) and "Next day (skip 24 hours)" inside that menu | Q12 and Q2 ("a Next day button in the demo"); real times since 3 Dec, the author's request |
 | Plain page title on each screen | Q6 |
 
 ## Screen 1: Board
