@@ -2,9 +2,10 @@
   Hi-fi prototype app. Plain JavaScript, no build step, no network.
   Screens: Board, Record transcript (with Upload a transcript), Your cards,
   Card (with Edit, past versions and Restore, and Mark done), Change history.
-  With SWITCHES.transcriber "live" (default), Record transcript uses the real
-  microphone (transcribe.js), groups voices into speakers, asks who is who,
-  and has Claude draft the cards through server.py. With "demo", the
+  With SWITCHES.transcriber "live" (default), Record transcript streams the
+  real microphone to AssemblyAI (transcribe.js), which writes it out and tells
+  voices apart; people say who is who, and Claude drafts the cards. Both go
+  through server.py, which keeps the API keys. With "demo", the
   meeting and drafts are scripted in data.js (decision Q4), as before.
   Evidence check results stay scripted. The product name and the undecided
   switches live in data.js.
@@ -404,25 +405,22 @@
   }
   function spkName(i) { var s = state.rec.speakers[i]; return s && s.name ? s.name : "Speaker " + (i + 1); }
   function spkChip(i) {
+    if (i < 0) return '<span class="spk"><span class="spk-dot" style="background:#98A2B3" aria-hidden="true">…</span>Not sure yet</span>';
     return '<span class="spk"><span class="spk-dot" style="background:' + SPEAKER_COLOURS[i % SPEAKER_COLOURS.length] + '" aria-hidden="true">' + (i + 1) + "</span>" + esc(spkName(i)) + "</span>";
   }
   // Who a line is from once people have said who is who.
   function lineMember(l) { var s = state.rec.speakers[l.spk]; return s && s.member && s.member !== "other" ? s.member : null; }
-  function busyText() {
-    var b = window.Transcriber ? Transcriber.busy() : 0;
-    return b ? "Writing up what was just said…" : "This laptop's microphone";
-  }
-  function loadText() {
-    return "Downloading the speech models" + (ui.loadMb ? ": " + (ui.loadPct || 0) + "% of " + ui.loadMb + " MB" : "…");
-  }
+  function busyText() { return ui.liveWarn || "This laptop's microphone"; }
   function waitPanel(title, text) {
     return '<div class="panel making" role="status"><div class="spinner" aria-hidden="true"></div><h2>' + esc(title) + "</h2><p>" + esc(text) + "</p></div>";
   }
   function aiNote() {
     if (!health) return "";
     if (health.ok === false) return '<p class="warn-line">Could not reach server.py. Check it is still running in its window.</p>';
-    if (!health.ai) return '<p class="warn-line">Card drafting is off: there is no API key. Put it in a file called .env next to server.py and restart it (see the README). You can still record.</p>';
-    return "";
+    var out = "";
+    if (health.speech === false) out += '<p class="warn-line">Transcription is off: there is no AssemblyAI key. Add ASSEMBLYAI_API_KEY to the .env file next to server.py and restart it (see the README).</p>';
+    if (!health.ai) out += '<p class="warn-line">Card drafting is off: there is no Claude API key. Add ANTHROPIC_API_KEY to the .env file next to server.py and restart it (see the README).</p>';
+    return out;
   }
   // The scripted meeting is offered only where it fits: Meeting 3, not yet recorded.
   function demoOffer() {
@@ -435,11 +433,10 @@
     var head = '<div class="page-head"><div><h1>' + (r.status === "naming" ? "Who is who?" : "Record transcript") + '</h1><p class="sub">' + esc(cur().label) + " · " + esc(fmtDate(cur().date)) + "</p></div></div>";
     if (r.status === "idle") return head + liveStart();
     if (r.status === "loading") {
-      return head + '<div class="panel making" role="status"><div class="spinner" aria-hidden="true"></div><h2>Getting ready</h2><p data-load-text>' + esc(loadText()) + "</p>" +
-        '<div class="load-bar" aria-hidden="true"><span data-load-bar style="width:' + (ui.loadPct || 0) + '%"></span></div>' +
-        '<p class="fine">This happens once. After that the models stay in this browser and start in a few seconds.</p><button class="btn" data-act="live-cancel">Cancel</button></div>';
+      return head + '<div class="panel making" role="status"><div class="spinner" aria-hidden="true"></div><h2>Getting ready</h2><p>Connecting to AssemblyAI and starting the microphone.</p>' +
+        '<p class="fine"></p><button class="btn" data-act="live-cancel">Cancel</button></div>';
     }
-    if (r.status === "stopping") return head + waitPanel("Finishing the transcript", "Writing up the last words, then grouping the voices again using the whole meeting.");
+    if (r.status === "stopping") return head + waitPanel("Finishing the transcript", "AssemblyAI is going over the whole recording for the final words and speakers. A long meeting can take a minute or two.");
     if (r.status === "making") return head + waitPanel("Making cards", "Claude is reading the transcript and drafting cards for whoever said they would do something.");
     if (r.status === "naming") return head + namingScreen();
     return head + (r.status === "recording" ? liveRecording() : liveDone());
@@ -458,7 +455,7 @@
       "<p>Uses this laptop's microphone, for a meeting in the room. Voices are told apart as you talk. When you stop, you say who is who, then cards are drafted for whoever said they would do something. Each owner confirms their own cards.</p>" +
       err + aiNote() +
       '<button class="btn btn-primary btn-lg" data-act="rec-start">' + I.mic(20) + "Record transcript</button>" +
-      '<p class="fine rec-fine">The first time, the speech models download (a few hundred MB). The sound never leaves this laptop; only the written transcript is sent to Claude to draft the cards.</p>' +
+      '<p class="fine rec-fine">The recording is sent to AssemblyAI to write it out and tell voices apart, and the written transcript to Claude to draft the cards.</p>' +
       '<div class="alt">Already have a transcript from another tool? <a href="#/upload">Upload a transcript</a></div>' + demoOffer() + "</div>";
   }
 
@@ -473,14 +470,14 @@
       return '<li class="line' + (l.id > newFrom ? " new" : "") + '"><time>' + esc(l.time) + '</time><span class="who">' + spkChip(l.spk) + "</span><span>" + esc(l.text) + "</span></li>";
     }).join("");
     ui.lastHeard = r.lines.length ? r.lines[r.lines.length - 1].id : 0;
-    var voices = Object.keys(counts).map(Number).sort(function (a, b) { return a - b; }).map(function (i) {
+    var voices = Object.keys(counts).map(Number).sort(function (a, b) { return (a < 0) - (b < 0) || a - b; }).map(function (i) {
       return '<div class="draft-row">' + spkChip(i) + '<span class="spacer"></span><span class="muted">' + counts[i] + (counts[i] === 1 ? " line" : " lines") + "</span></div>";
     }).join("") || '<div class="empty-pane">Each new voice appears here as Speaker 1, Speaker 2 and so on.</div>';
     return bar + '<div class="rec-layout">' +
       '<section class="panel pane" aria-label="Transcript"><div class="pane-head"><h2>Transcript</h2><span>' + r.lines.length + ' lines</span></div><ol class="lines" aria-live="polite">' + lineHtml + "</ol>" +
       '<div class="listening"><span class="dots"><span></span><span></span><span></span></span>Listening</div></section>' +
       '<section class="panel pane" aria-label="Voices heard"><div class="pane-head"><h2>Voices heard</h2><span>' + Object.keys(counts).length + "</span></div>" + voices +
-      '<p class="fine">Grouped by how each voice sounds. When you stop, you say who each speaker is, and cards are drafted.</p></section></div>';
+      '<p class="fine">AssemblyAI labels each voice as you talk. When you stop, it goes over the whole recording again, which can change some labels; then you say who each speaker is.</p></section></div>';
   }
 
   function namingScreen() {
@@ -511,9 +508,9 @@
     }).join("");
     var intro = r.source === "upload"
       ? "Match each name in the transcript to a team member. Cards can only be given to team members."
-      : "Voices were grouped by how they sound, so check them. Say who each speaker is. If two speakers are the same person, choose the same name for both. If a line is in the wrong group, change it in the transcript.";
+      : "AssemblyAI told the voices apart, so check them. Say who each speaker is. If two speakers are the same person, choose the same name for both. If a line is with the wrong speaker, change it in the transcript.";
     var err = ui.namingErr || r.error;
-    return '<p class="naming-intro">' + esc(intro) + "</p>" +
+    return '<p class="naming-intro">' + esc(intro) + "</p>" + (r.notice ? '<p class="warn-line">' + esc(r.notice) + "</p>" : "") +
       '<div class="spk-grid">' + cards + "</div>" +
       '<div class="panel naming-actions">' + (err ? '<p class="err" role="alert">' + esc(err) + "</p>" : "") + aiNote() +
       '<div class="form-actions"><button class="btn btn-primary" data-act="live-make">Make cards</button><button class="btn" data-act="ask-discard">Discard this meeting</button></div></div>' +
@@ -549,22 +546,21 @@
     var n = curNo();
     state.meetings[n] = state.meetings[n] || { label: "Meeting " + n, date: now().slice(0, 10) };
     state.rec = { status: "loading", source: "record", heard: 0, meeting: n, mode: "live", lines: [], speakers: [], error: "" };
-    ui.loadPct = 0; ui.loadMb = 0; ui.lastHeard = 0;
+    ui.lastHeard = 0; ui.liveWarn = "";
     save(); render();
     Transcriber.start({
-      onProgress: function (pct, mb) {
-        ui.loadPct = pct; ui.loadMb = mb;
-        var b = document.querySelector("[data-load-bar]"); if (b) b.style.width = pct + "%";
-        var t = document.querySelector("[data-load-text]"); if (t) t.textContent = loadText();
-      },
+      // AssemblyAI sends a turn several times as it firms up: update it in place.
       onLine: function (l) {
         if (state.rec.status !== "recording") return;
-        state.rec.lines.push({ id: l.id, time: l.time, text: l.text, spk: l.spk });
+        var lines = state.rec.lines, found = null;
+        for (var i = 0; i < lines.length; i++) if (lines[i].id === l.id) found = lines[i];
+        if (found) { found.text = l.text; found.spk = l.spk; found.time = l.time; }
+        else lines.push({ id: l.id, time: l.time, text: l.text, spk: l.spk });
         save();
         // Only the record screen changes, so typing elsewhere is never lost.
         if (route().name === "record") renderKeepScroll();
       },
-      onBusy: function () { var el = document.querySelector("[data-busy]"); if (el) el.textContent = busyText(); }
+      onWarn: function (msg) { ui.liveWarn = msg; var el = document.querySelector("[data-busy]"); if (el) el.textContent = busyText(); }
     }).then(function () {
       if (state.rec.status !== "loading") { Transcriber.cancel(); return; } // cancelled while getting ready
       state.rec.status = "recording";
@@ -589,10 +585,11 @@
     clearInterval(recTimer);
     state.rec.status = "stopping";
     save(); render();
-    Transcriber.stop().then(function (lines) {
+    Transcriber.stop().then(function (res) {
       if (state.rec.status !== "stopping") return;
       var r = state.rec, k = 0;
-      r.lines = lines.map(function (l) { k = Math.max(k, l.spk + 1); return { id: l.id, time: l.time, text: l.text, spk: l.spk }; });
+      r.notice = res.warning || "";
+      r.lines = res.lines.map(function (l) { k = Math.max(k, l.spk + 1); return { id: l.id, time: l.time, text: l.text, spk: Math.max(0, l.spk) }; });
       r.speakers = [];
       for (var i = 0; i < k; i++) r.speakers.push({ member: "" });
       if (!r.lines.length) {

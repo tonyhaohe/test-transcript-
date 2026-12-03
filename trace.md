@@ -68,14 +68,16 @@ Requirements (slide 89): 1.1 store each task's progress; 1.2 assign people to ta
 
 | Element | Traces to |
 |---|---|
-| Real laptop microphone; speech written out in the browser (Moonshine) | 1.6; 2.1; the author's request of 3 Dec for real transcription (open point 13) |
-| Each line labelled Speaker 1, 2 ... by how the voice sounds (WavLM voice fingerprints), with a numbered colour dot | Open point 10 (one laptop microphone, voice matching with no set-up); Q14 (no set-up screen) |
+| Real laptop microphone, written out live by AssemblyAI | 1.6; 2.1; the author's request of 3 Dec for real, accurate transcription (open point 13) |
+| Each line labelled Speaker 1, 2 ... by AssemblyAI, with a numbered colour dot; "Not sure yet" until it decides | Open point 10 (one laptop microphone, speaker labels with no set-up); Q14 (no set-up screen) |
+| After Stop, the whole recording is transcribed again for the final words and speakers ("Finishing the transcript") | 2.1 (the more accurate model); 1.2 (cards go to the right person) |
 | "Voices heard" panel with lines per speaker | Q6 (says what is happening); 1.6 |
 | Microphone level bar and "Writing up what was just said…" | Q6 (shows the app is hearing and working) |
-| "Getting ready" with download progress the first time | Q6; 2.2 (says why it waits, and that it happens once) |
+| "Getting ready" while it connects | Q6 (says why it waits) |
 | "Start the app with server.py" panel when opened by double-click, with "Play the example meeting" | 2.2; Q4 (the scripted meeting stays available) |
-| Note that sound stays on the laptop and only the transcript goes to Claude | Q14 and open point 14 (consent) |
-| Warning when server.py has no API key or cannot be reached | Q6; 2.2 |
+| Note that the recording goes to AssemblyAI and the transcript to Claude | Q14 and open point 14 (consent) |
+| Warning when server.py is missing either API key or cannot be reached | Q6; 2.2 |
+| If the final pass fails, the live transcript is kept, with a note saying so | 1.5 (a meeting is never lost) |
 | "Making cards" while Claude drafts | Q7; s94 "AI's role unclear" |
 | Cards with no owner named go straight to the board as "Needs an owner" ("Nobody took it on in the meeting") | Q11 |
 | "Record another meeting" (Meeting 4, 5 ...) | 1.1 (the board keeps growing across meetings) |

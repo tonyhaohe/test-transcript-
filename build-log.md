@@ -117,6 +117,21 @@ Design choices made while building, each tied to a decision:
 - Chrome can keep sound paused if the audio starts long after the click (the model download sits in between). The audio now starts at the click.
 - With the real models, two real speakers taking turns were written out word for word and grouped correctly (Speaker 1, 2, 1, 2).
 
+## 3 Dec 2026, evening: transcription moves to AssemblyAI
+
+**Asked for.** After trying it, the author found Moonshine's words not good enough, and wanted a service that is accurate and good at telling many voices apart. Being local was not a requirement. Comparisons of AssemblyAI and Deepgram favoured AssemblyAI on telling speakers apart, so the author chose AssemblyAI.
+
+**What came out.**
+- `transcribe.js` now streams the microphone to AssemblyAI's real-time model for the live transcript, with speaker labels. A turn shows first as "Not sure yet" and updates in place as AssemblyAI firms it up.
+- When you stop, the whole recording (kept in the page's memory) goes through `server.py` to AssemblyAI's pre-recorded model, which hears the whole meeting at once; its words and speakers replace the live ones before Who is who?. If it fails, the live transcript is kept with a note. If the live stream drops mid-meeting, recording carries on.
+- `server.py` gives the browser a 60-second AssemblyAI token for the live stream, so neither key ever reaches the page. The model names can be changed without code changes; an unknown pre-recorded model name falls back to AssemblyAI's default.
+- The in-browser models (Moonshine, WavLM) and `transcribe-worker.js` are gone. Who is who?, card drafting and the rest are unchanged.
+
+**Checked, and how.** AssemblyAI cannot be reached from the build environment, so it was tested against a stand-in: a fake microphone in Chrome, a fake AssemblyAI live stream and a fake pre-recorded API. Checked: the browser opens the stream with a token (never the key) and the right model and settings; turns update in place; the full recording uploads as a 16 kHz WAV of the right length; the final pass replaces the live lines; naming, drafting and confirming work; a failed final pass keeps the live lines; a refused key gives a clear message; an unknown model name falls back.
+
+**Still to check with the real service.** Accuracy and speaker labels on a real meeting in a real room, and how long the final pass takes for a long meeting.
+
+
 
 ## 3 Dec 2026: a message when dragging someone else's card
 

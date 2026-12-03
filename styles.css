@@ -415,8 +415,6 @@ main h1:focus { outline: none; }
 .draft-row .spacer { flex: 1; }
 .meter { width: 90px; height: 8px; border-radius: 4px; background: #EEF2F8; overflow: hidden; flex: none; }
 .meter span { display: block; height: 100%; width: 0; background: var(--ok); border-radius: 4px; transition: width .1s linear; }
-.load-bar { width: min(420px, 80%); height: 8px; border-radius: 4px; background: var(--accent-soft); overflow: hidden; margin: 18px auto 10px; }
-.load-bar span { display: block; height: 100%; background: var(--accent); transition: width .2s; }
 .making .fine, .rec-fine { color: var(--muted); font-size: 13px; margin: 0 0 14px; max-width: 520px; }
 .rec-start .rec-fine { margin: 16px 0 0; }
 .pane .fine { color: var(--muted); font-size: 13px; margin: 10px 0 12px; }
@@ -438,4 +436,4 @@ main h1:focus { outline: none; }
 .line-spk:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, .18); }
 .summary .btn + .btn { margin-left: -8px; }
 .demo-note .linkish { font-size: 13px; }
-@media (prefers-reduced-motion: reduce) { .meter span, .load-bar span { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .meter span { transition: none; } }
