@@ -111,3 +111,9 @@ Design choices made while building, each tied to a decision:
 
 **Still to check on a real laptop.** The first model download, speed on the group's laptops (WebGPU or not), how well voices are told apart in a real room, and the drafting quality on a real meeting. `voiceThreshold` in `data.js` may need tuning after the first try.
 
+**Fixed after the first run on a real laptop (3 Dec).** Tested in the author's own Chrome with the real models and the author's API key:
+- Claude's API refused the request (forcing a tool is not supported on the model used). Card drafting now uses structured outputs (`output_config.format`), which all current models support.
+- The voice model ran on the processor and took over a second per chunk, so the transcript fell behind. It now runs on the graphics card when there is one: about 0.2 s for 3 s of speech.
+- Chrome can keep sound paused if the audio starts long after the click (the model download sits in between). The audio now starts at the click.
+- With the real models, two real speakers taking turns were written out word for word and grouped correctly (Speaker 1, 2, 1, 2).
+

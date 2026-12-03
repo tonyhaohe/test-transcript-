@@ -48,7 +48,12 @@ async function load(cfg) {
     device = "wasm";
   }
   voiceProcessor = await AutoProcessor.from_pretrained(cfg.voiceModel, opts);
-  voiceModel = await AutoModelForXVector.from_pretrained(cfg.voiceModel, { ...opts, device: "wasm", dtype: "q8" });
+  // On the graphics card the voice model takes ~0.05 s a chunk; on the
+  // processor it took over 1 s, which made the transcript fall behind.
+  if (device === "webgpu") {
+    try { voiceModel = await AutoModelForXVector.from_pretrained(cfg.voiceModel, { ...opts, device: "webgpu", dtype: "fp32" }); } catch (e) { voiceModel = null; }
+  }
+  if (!voiceModel) voiceModel = await AutoModelForXVector.from_pretrained(cfg.voiceModel, { ...opts, device: "wasm", dtype: "q8" });
 }
 
 async function fingerprint(audio) {
