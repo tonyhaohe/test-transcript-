@@ -117,3 +117,9 @@ Design choices made while building, each tied to a decision:
 - Chrome can keep sound paused if the audio starts long after the click (the model download sits in between). The audio now starts at the click.
 - With the real models, two real speakers taking turns were written out word for word and grouped correctly (Speaker 1, 2, 1, 2).
 
+
+## 3 Dec 2026: a message when dragging someone else's card
+
+**Asked for.** At the author's request, tell the viewer when they try to drag another person's card, instead of nothing happening.
+
+**What came out.** Someone else's card on the board can now be picked up, but the drag is cancelled at once and a message says "This is (owner)'s card. Only they can move it." The card does not move, so only the owner still changes a card (Q13). "Needs an owner" cards have no owner and stay as they were.
