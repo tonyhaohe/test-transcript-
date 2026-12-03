@@ -88,7 +88,7 @@ Requirements (slide 89): 1.1 store each task's progress; 1.2 assign people to ta
 | Panel retitles to "Cards drafted from this meeting" and shows each card's state | Q6 (title says what you are looking at) |
 | Note (in the demo): "This demo has one scripted meeting. To play it again, choose Reset demo" | Q4 (scripted, same for every tester) |
 
-## Screen 2, live (switch `transcriber: "live"`, the default since 3 Dec)
+## Screen 2, live (the real board, since 3 Dec)
 
 | Element | Traces to |
 |---|---|

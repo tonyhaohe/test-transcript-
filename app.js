@@ -2,11 +2,10 @@
   Hi-fi prototype app. Plain JavaScript, no build step, no network.
   Screens: Board, Record transcript (with Upload a transcript), Your cards,
   Card (with Edit, past versions and Restore, and Mark done), Change history.
-  With SWITCHES.transcriber "live" (default), Record transcript streams the
-  real microphone to AssemblyAI (transcribe.js), which writes it out and tells
-  voices apart; people say who is who, and Claude drafts the cards. Both go
-  through server.py, which keeps the API keys. With "demo", the
-  meeting and drafts are scripted in data.js (decision Q4), as before.
+  Two boards that never mix: the real board records live (transcribe.js
+  streams the microphone to AssemblyAI; people say who is who; Claude drafts
+  the cards; server.py keeps the API keys), and the demo (demo.js, which can
+  be deleted) plays the original scripted meeting (decision Q4).
   Evidence check results stay scripted. The product name and the undecided
   switches live in data.js.
 */
