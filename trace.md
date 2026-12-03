@@ -38,6 +38,7 @@ Requirements (slide 89): 1.1 store each task's progress; 1.2 assign people to ta
 | Click a card to open it | Q2 (screen 4) |
 | Drag your own card to another column to move it | Not a board decision: added 3 Dec at the author's request; 1.1, 1.5 (a quicker way to change stage than Edit) |
 | Only the owner's cards can be dragged; others' cards do not move | Q13 (only the owner changes a card) |
+| Trying to drag someone else's card shows "This is (owner)'s card. Only they can move it." | Q13; Q6 (make clear what is happening). Added 3 Dec at the author's request |
 | Dropping on Done goes through Mark done: a checked card opens the evidence page, others are marked done in one go; the Done column says which while you drag | Q9 (the check cannot be skipped by dragging) |
 | The column under the card is outlined while dragging | Q6 (make clear what will happen) |
 | Each drag is kept as a version and in Change history ("Moved to … (dragged on the board)") | Q8 |

@@ -131,3 +131,10 @@ Design choices made while building, each tied to a decision:
 
 **Still to check with the real service.** Accuracy and speaker labels on a real meeting in a real room, and how long the final pass takes for a long meeting.
 
+
+
+## 3 Dec 2026: a message when dragging someone else's card
+
+**Asked for.** At the author's request, tell the viewer when they try to drag another person's card, instead of nothing happening.
+
+**What came out.** Someone else's card on the board can now be picked up, but the drag is cancelled at once and a message says "This is (owner)'s card. Only they can move it." The card does not move, so only the owner still changes a card (Q13). "Needs an owner" cards have no owner and stay as they were.
