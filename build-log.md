@@ -1,0 +1,81 @@
+# Build log (decision Q5)
+
+How the hi-fi was built with AI: what was asked, what came out, what we changed and why. Add an entry each time the app is prompted again.
+
+## 1 Dec 2026, evening: first build
+
+**Asked for.** A working laptop web app for Concept 1, built from the 15 decisions of the 1 Dec call ([decision-record.md](decision-record.md)). Four screens (Q2): Board, Record transcript, Your cards, Card with Edit and its history. Laptop only (Q3). Real screens, scripted meeting and cards, one planted mis-hearing (Q4). Runs with one command, no accounts, no internet. Invented team ("Library study-space survey"), people named Member A to Member E. Every element traced to a requirement, a feedback line or a decision ([trace.md](trace.md)). Colours from our deck.
+
+**What came out.** Plain HTML, CSS and JavaScript with no build step, so anyone in the group can open and read it. One script file, `data.js`, holds the meeting and the drafted cards; `app.js` holds the screens. State is kept in the browser, with a Reset in the "Viewing as" menu.
+
+Design choices made while building, each tied to a decision:
+- Member A gets four drafts, one for each thing a tester should try: a plain Yes, a mis-heard date to fix (Q4), a card that is not theirs to Follow up (Q11), and a joke to Delete inside Edit (Q11).
+- Labels say "Draft" and "Drafted from Meeting 3", without the word AI (Q7 team note).
+- The confirm question is "Assigned to you from this meeting. Will you do it?" with Yes / Edit / Follow up (Q10).
+- Restore never deletes: it adds a new version, so nothing is lost and the history shows it (Q8).
+- Edit is hidden, not greyed out, for anyone but the owner, even if they type the edit address (Q13).
+
+**What we changed after checking it in a browser, and why.**
+- Leaving the Upload screen kept an emptied text box, so the second try failed. Now the box resets when you leave.
+- Two cards showed a due date while their reason said "no date given". They now have no due date.
+- The top bar did not line up with the page content on a wide screen. Aligned.
+- On "Your cards", stretching cards to equal heights left a large blank space next to a card being edited. Cards in a row now share a height so the buttons line up, except in a row with an open editor.
+- The past versions list wrapped badly in a narrow column. Each version now has a header row with its Restore button.
+- After Stop, the panel still said "being drafted" and the transcript sat in a scroll box that cut off the last line. The title changes to "Cards drafted from this meeting" and the full transcript shows.
+
+**What we changed after an independent review, and why.** A reviewer who did not build it checked the app against this record and the trace table. No must-fix issues. We changed:
+- Typing on another screen was wiped while a recording played, because every new transcript line redrew the page. Now only the recording screen redraws.
+- A double-click on Yes or Follow up recorded the action twice. Now it counts once.
+- Keyboard focus was lost after redraws, menus and dialogs. Focus now stays put or returns to the button that opened the menu or dialog, Tab stays inside a dialog, and Escape also cancels an open edit. "Choose a file" can now be reached by keyboard.
+- The planted mis-hearing was the same as the lo-fi's ("fourth" for "fourteenth"). Phase 5 uses the same testers (Q15), so it is now new: "next Tuesday" heard for "next Thursday".
+- The owner's name on board cards was the same size as the title. It is now larger (Q10).
+- The new-card highlight faded before you reached the board. It now shows when the board opens.
+- The line under the board's title looked like the rejected Q6 option b. Removed.
+- The recording clock ran ahead of the transcript's times. It now follows them.
+- After uploading, Back showed the wrong screen; a description could not be cleared; the Record screen did not say how to record again. All fixed.
+- The decision record gained two open points (same testers meet the same tasks; how one laptop microphone names speakers) and corrected open points 1 and 4. The trace table gained rows for messages, dialogs, counts and indicators, and five rows were made accurate.
+
+## 2 Dec 2026: the remaining features
+
+**Asked for.** Complete the features the group decided on but put off on 1 Dec, still built with AI from the group's decisions: the read-only Change history page (Q8), Mark done with the evidence check (Q9), and the private reminder with "Waiting for (owner)" and a "Next day" button (Q12). For the check, testers should see both results: one card "Looks done", another "This part seems missing", which they can fix or override. Three things are not decided, so each is one line to change and not decided in the code: the product name, which cards get the check (High priority as recorded, or a per-card setting), and how someone takes a "Needs an owner" card.
+
+**What came out.**
+- Mark done on the card, for the owner only. A checked card opens a Mark done page: add a link or a file, press Check it, and a scripted result appears. Member A's "Write the user test task sheet" (a new card from Meeting 2) is the one where a part seems missing; adding more evidence then gives "Looks done". Every other checked card gets "Looks done". Cards that are not checked get a one-tap Done.
+- Marking done anyway shows "Done (check overridden)" on the board, on the card and in Change history.
+- A private reminder, shown only to the owner, on Your cards and the Board, with the deadline. "Next day" (in the Viewing as menu, next to Reset) moves the demo on 24 hours; cards still not confirmed then show on the board as "Waiting for (owner)", and that is recorded as a change.
+- Change history: every change to every card, newest first, with its source (Meeting N, By hand, 24 hours passed) and who. No buttons.
+- `data.js` now starts with `APP_NAME` and a `SWITCHES` block (`checkRule`, `takeNeedsOwner`), and marks which cards produce a piece of work.
+
+**What we changed after checking it in a browser, and why.**
+- With one waiting card the reminder said "These cards have waited". It now says "This card has".
+- While adding more evidence, the "seems missing" message disappeared, so you could forget what to add. It now stays on screen.
+- The "Check when done" checkbox in Edit touched its label. Spaced.
+
+**What we changed after an independent review, and why.** A reviewer who did not build it checked the new features against the decision record. One must-fix, which we fixed with the rest:
+- Restoring an older version and then the "done" version showed plain "Done", losing "(check overridden)". Each version now keeps whether the check was overridden, so Restore brings it back too.
+- You could add evidence a second time while it was still "Checking" and skip the "seems missing" result. The form now hides while checking.
+- Change history showed everyone's unconfirmed drafts to every member, although drafts are private until confirmed. Other people's drafts now appear there only once they show on the board as Waiting.
+- Keyboard focus fell to the top of the page after Mark done, a check result, one-tap Done, I'll take it and Yes. Focus now goes to the page title or to the result's first button, and the result is announced to screen readers.
+- The "Check when done" checkbox on Your cards had no name for screen readers. Named.
+- Reloading during "Checking" lost the evidence. The result is now saved straight away.
+- Pressing Next day before the meeting was in put Meeting 3 on the wrong day. Next day now appears only once the meeting is in.
+- Typing the Mark done address for a card that needs no check opened the evidence page. It now shows the card. The tab title follows the page actually shown.
+- Small fixes: the chip says "Waiting" (not "Waiting 24 hours", which went wrong after two days); Change history rows are even; a card is highlighted on the board only just after you confirm it.
+
+## 3 Dec 2026: the name
+
+**Asked for.** Rename the product to Consilium. Until now it was called Meeting Kanban, the concept name on slide 99.
+
+**What came out.** One line changed in `data.js` (`APP_NAME`), which renames the header, the browser tab and every place the app names itself. The README title, trace table and decision record (open point 12) follow. The other two switches were left as they were, since they are not decided.
+
+## 3 Dec 2026: a richer example meeting
+
+**Asked for.** At the author's request, enrich the example transcript so it reads like a real student project meeting: still invented, about 35 to 45 lines, most of them making no card, with the planted mis-hearing kept.
+
+**What came out.** Meeting 3 grew from 14 lines to 43, running 14:20 to 14:38. It opens with a recap of last week, settles a decision that is not a task (the survey closes on Friday), has a suggestion nobody takes up (a focus group), a line that trails off, an aside about the shared folder, one member volunteering another, a vague deadline ("by the end of next week") and a wrap-up. Only 14 lines lead to a card; the other 29 make none. The same eight cards are drafted, each from its own lines. The planted mis-hearing is unchanged: heard "next Tuesday", said "next Thursday". Playback is faster, so the recording still ends in under 40 seconds. Upload a transcript uses the same lines.
+
+**What we changed after an independent review, and why.** A reviewer who did not write the meeting checked each card against its lines and read it for naturalness.
+- The survey closed on the 9th but the data was cleaned by the 4th, before it closed. The survey now closes on Friday and the data is cleaned by Monday (the card's due date moved to Mon 7 Dec).
+- "Book the room ... next Tuesday" read as the test date. It is now "by next Tuesday", a booking deadline.
+- Two lines sounded written for the software ("I'll update the analysis plan with the two new questions by Thursday", "it's urgent"). Both now sound like people: "I'll add them by Thursday", "It's quite urgent, we can't run the test without it."
+- Small wording changes for British English and less repetition; one earlier card's check result no longer mentions 50 responses, since the meeting agrees 41 is enough.
