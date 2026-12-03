@@ -167,3 +167,16 @@ Design choices made while building, each tied to a decision:
 
 **Checked in a browser** with a fixed clock: stamps and order in Change history, the reminder deadline, Next day (Waiting for appears, stamped 24 hours after), Reset, and converting a board saved before this change. The earlier tests (add card, assign owner, versions and Restore, drag and drop) still pass.
 
+## 3 Dec 2026, evening: the demo kept apart
+
+**Asked for.** A button to see the original demo (the scripted board and the meeting where cards appear as it plays), kept apart from the real board so the two never mix and the demo can be removed, as a reference point.
+
+**What came out.**
+- Two boards, each saved on its own: the **real board** (opens by default, starts empty) and the **demo** (the original scripted board and Meeting 3). "View demo" in the top bar opens the demo, which shows a yellow bar and a "Demo" tag; "Leave demo" goes back. Nothing done in one appears in the other.
+- The scripted content moved out of `data.js` into its own file, `demo.js`. Deleting `demo.js` and its line in `index.html` removes the demo; the app still works and the button disappears. `data.js` now holds only the real board's settings.
+- The real board always records live; the demo always plays its script. The old `transcriber` switch and "Play the example meeting" on the real board are gone.
+- "Reset demo" only appears in the demo. On the real board, "Back to today" clears days skipped with Next day.
+- Boards saved before this were mixed. When the real board first opens, it takes the cards made from real meetings or added by hand, and their meetings; the scripted cards are left to the demo, which starts fresh.
+
+**Checked in a browser.** Empty real board; opening the demo and playing its meeting; cards added in one board not showing in the other; the app with `demo.js` missing (no button, no errors, even when it was last on the demo); moving over an old mixed save; and every earlier test (add card, assign owner, versions, real times, drag and drop, live recording against the stand-in AssemblyAI) on the right board.
+
