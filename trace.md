@@ -195,11 +195,15 @@ Requirements (slide 89): 1.1 store each task's progress; 1.2 assign people to ta
 | No buttons on the page; card titles link to the card, where the owner can Edit and Restore | Q8 option a ("read-only, no buttons"); Q13 |
 | Deleted cards and drafts still listed, marked | Q8 (every change); 1.1 |
 
-## "I'll take it" (switch, off by default)
+## Give a "Needs an owner" card to someone (card view, Owner panel)
 
 | Element | Traces to |
 |---|---|
-| "I'll take it" on a "Needs an owner" card, only when `takeNeedsOwner` is true | Q11 left this open (decision record open point 2); built ready, not switched on |
+| "Give it to" with each member (you first) and "Assign", under "Needs an owner" | Open point 2, decided 3 Dec; Q11 (Needs an owner); 1.2 |
+| Anyone can assign it, since it has no owner yet | Q13 (only the owner edits: here there is none) |
+| Yourself: yours at once ("Taken by Member A" in its history) | Q7 (choosing it is confirming it) |
+| Someone else: it goes to their Your cards ("Assigned to you by Member A. Will you do it?"), with the reminder and Waiting for after 24 hours; Follow up hands it back | Q7, Q10, Q11, Q12 |
+| A line under the choice says which will happen | Q6 |
 
 ## Shared across screens
 

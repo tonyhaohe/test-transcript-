@@ -29,7 +29,7 @@ then start `server.py` again. `.env` is in `.gitignore`, so the keys are never c
 
 1. **Board.** Cards from earlier meetings, by stage and priority, with the owner's name large. Drag your own card to another column to move it; dropping a checked card on Done opens Mark done for evidence. **Add card** (top right) adds a card by hand: choose who will do it. Your own goes straight on the board; one for someone else waits on their Your cards until they confirm it; with nobody chosen it shows as "Needs an owner".
 2. **Record transcript.** Press it and talk. AssemblyAI writes the laptop microphone out live and labels each voice Speaker 1, Speaker 2 and so on. Press "Stop recording": the whole recording then goes over to AssemblyAI's more accurate pre-recorded model for the final words and speakers. On **Who is who?** choose the member for each speaker (play a line to check; pick the same member twice to merge; move single lines if needed), then **Make cards**: Claude drafts a card for each thing someone said they would do. The small "Upload a transcript" link is the other way in (lines like `Member A: I'll book the room`). "Play the example meeting" runs the old scripted meeting instead (an 18-minute meeting sped up to under 40 seconds).
-3. **Your cards.** Each person sees the drafts assigned to them. From the example meeting, Member A gets four drafts. Each asks "Assigned to you from this meeting. Will you do it?" with Yes / Edit / Follow up. One has a mis-heard date to fix. One is a joke to delete (inside Edit). One is not yours: Follow up puts it on the board as "Needs an owner".
+3. **Your cards.** Each person sees the drafts assigned to them. From the example meeting, Member A gets four drafts. Each asks "Assigned to you from this meeting. Will you do it?" with Yes / Edit / Follow up. One has a mis-heard date to fix. One is a joke to delete (inside Edit). One is not yours: Follow up puts it on the board as "Needs an owner", where anyone can open it and give it to someone ("Give it to" on the card).
 4. **Card.** Open any card from the board. The owner sees one Edit button. Inside Edit: change the card, see past versions, and Restore one. Other members see no Edit button.
 5. **Mark done.** The owner sees Mark done on their card. A checked card (High priority, by default) asks for evidence, a link or a file, and checks it against the card's description. The result is either "Looks done" or "This part seems missing: ...", with Add more evidence or Mark done anyway. Marking done anyway shows "Done (check overridden)". Other cards get a one-tap Done.
 6. **Reminder and Next day.** An owner with cards to confirm sees a private reminder (only when viewing as them). "Next day" in the Viewing as menu moves the demo on 24 hours; cards still not confirmed then show on the board as "Waiting for (owner)".
@@ -65,7 +65,6 @@ All are one line each at the top of `data.js`. The name is now decided; the othe
 |---|---|---|
 | `APP_NAME` | `"Consilium"` (decided 3 Dec) | Any name; it changes the header, the browser tab and every place the app names itself. |
 | `SWITCHES.checkRule` | `"priority"`: High cards get the evidence check; the per-card setting stays hidden. | `"flag"`: each card has a "Check when done" setting, shown and changeable on Your cards and in Edit. It starts on for cards that produce a piece of work. Priority then only orders the board. |
-| `SWITCHES.takeNeedsOwner` | `false`: nobody can take a "Needs an owner" card. | `true`: the card shows an "I'll take it" button. |
 | `SWITCHES.transcriber` | `"live"`: real microphone, AssemblyAI transcription and Claude drafting (needs `server.py` and both keys); the scripted meeting is still offered. | `"demo"`: only the scripted meeting, the same for every tester (decision Q4). |
 
 Which cards "produce a piece of work" (`producesWork: true` in `data.js`): cards whose result is a document, file, data set or list that others use or review. Marked on: clean survey data, draft results section, update the analysis plan, write the task sheet, map study spaces, find two papers, write survey questions. Marked off: actions such as sending an email or reminder, booking a room, asking the library, recruiting responses, piloting the survey, setting up a folder, and the cake joke. This is a suggestion; the owner can change it under the "flag" rule. Member A's four drafts are all actions, so to see a card suggested on, view as Member B, C or D.
@@ -87,7 +86,7 @@ Planted mis-hearing (example meeting only): Member A said "next Thursday"; the t
 
 ## Not built yet
 
-Everything decided for the hi-fi is now built. Left out on purpose: phone layout (Q3), consent and setup screens (Q14). Not decided, so only behind switches: which cards get the check, and how someone takes a "Needs an owner" card.
+Everything decided for the hi-fi is now built. Left out on purpose: phone layout (Q3), consent and setup screens (Q14). Not decided, so only behind a switch: which cards get the check.
 
 ## Files
 

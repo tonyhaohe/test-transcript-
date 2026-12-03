@@ -151,3 +151,11 @@ Design choices made while building, each tied to a decision:
 
 **Checked in a browser.** Adding with no title (asks for one), for yourself, for another member (they see it, confirm it, and it lands in the chosen column), with nobody, then Next day (shows as Waiting for), dragging your own added card, and no errors.
 
+## 3 Dec 2026, evening: giving a "Needs an owner" card to someone
+
+**Asked for.** Cards with no owner should be assignable to an owner.
+
+**What came out.** A "Needs an owner" card's Owner panel now has "Give it to" (every member, you first) and "Assign", for anyone. Yourself: the card is yours at once. Someone else: it goes to their Your cards to confirm ("Assigned to you by Member A"), with the reminder and Waiting for after 24 hours; their Follow up hands it back. This settles open point 2, so the "I'll take it" switch is removed.
+
+**Checked in a browser.** Taking a card yourself; giving one to another member, who sees and can follow it up; a third member then taking it; a followed-up card from the example meeting given to someone else; Next day showing it as Waiting for. No errors.
+

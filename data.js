@@ -25,10 +25,6 @@ window.DEMO = {
                   and changeable on Your cards and in Edit. It starts on
                   for cards marked producesWork below. Priority is then
                   only used for ordering.
-     takeNeedsOwner: how someone takes a "Needs an owner" card (Q11 left
-       this open).
-       false (default): nobody can take it in the demo.
-       true:  the card view shows an "I'll take it" button to everyone.
      transcriber: where Record transcript gets its meeting from.
        "live" (default): the laptop microphone. AssemblyAI writes it out
                   and tells voices apart, people say who is who, then Claude
@@ -38,7 +34,6 @@ window.DEMO = {
                   (decision Q4). Works by double-clicking index.html.      */
   SWITCHES: {
     checkRule: "priority",
-    takeNeedsOwner: false,
     transcriber: "live"
   },
 
