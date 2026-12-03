@@ -249,12 +249,15 @@
       cb = callbacks || {};
       clips = {}; pending = 0; nextId = 1; items = []; online = new OnlineGroups(cfg.voiceThreshold);
       resetDetector();
+      // Make the audio context now, while the click still counts: Chrome
+      // keeps audio paused if it is first started later (after the download).
+      try { ctx = new AudioContext({ sampleRate: RATE }); } catch (e) { ctx = new AudioContext(); }
+      ctx.resume();
       return workerReady().then(function () {
         return navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
           .catch(function () { throw new Error("The microphone is blocked. Allow it from the icon in the address bar, then try again."); });
       }).then(function (s) {
         stream = s;
-        try { ctx = new AudioContext({ sampleRate: RATE }); } catch (e) { ctx = new AudioContext(); }
         // Some browsers (Firefox) will not connect a microphone to a 16 kHz
         // context: then run at the microphone's own rate and resample here.
         try { source = ctx.createMediaStreamSource(stream); } catch (e) {
@@ -262,12 +265,20 @@
         }
         ratio = ctx.sampleRate / RATE;
         var url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
-        return ctx.audioWorklet.addModule(url).then(function () {
+        var resumed = Promise.race([ctx.resume(), new Promise(function (r) { setTimeout(r, 1500); })]);
+        return resumed.then(function () { return ctx.audioWorklet.addModule(url); }).then(function () {
+          if (ctx.state !== "running") throw new Error("The browser kept the sound paused. Click Record transcript again.");
           node = new AudioWorkletNode(ctx, "tap");
           node.port.onmessage = function (e) { onChunk(e.data); };
           source.connect(node);
           running = true; startedAt = Date.now();
         });
+      }).catch(function (e) {
+        // Leave nothing open if starting failed.
+        if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+        if (ctx) ctx.close();
+        stream = null; ctx = null; source = null; node = null;
+        throw e;
       });
     },
     // Stops the microphone, waits for the last chunks, then groups all voices again.
