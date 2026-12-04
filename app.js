@@ -13,6 +13,9 @@
   "use strict";
 
   var D = window.APP_DATA;
+  /* The team layer (team.js) for the real board: accounts, a shared board,
+     busyness and phone notifications. Not used in the demo. */
+  var TEAM = null;
   var SW = D.SWITCHES || {};
   var APP = D.APP_NAME;
   /* Two boards that never mix: the real one, and the scripted demo (demo.js,
@@ -27,7 +30,7 @@
   var STAGES = { todo: "To do", doing: "In progress", done: "Done" };
   var PRIORITIES = ["High", "Medium", "Low"];
   var PRANK = { High: 0, Medium: 1, Low: 2 };
-  var FIELDS = ["title", "desc", "due", "priority", "stage", "checkWhenDone"];
+  var FIELDS = ["title", "desc", "due", "priority", "stage", "checkWhenDone", "hours"];
   var DAY = 24 * 60;
   var FLAG_RULE = SW.checkRule === "flag";
   var LIVE = !IN_DEMO; // the real board records live; the demo plays its script
@@ -53,6 +56,9 @@
   function dueText(iso) { return iso ? "due " + fmtDate(iso) : "no due date"; }
   function fmtStamp(iso) { return fmtDate(iso.slice(0, 10)) + ", " + iso.slice(11, 16); }
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  // Ids that never clash when several people add cards at once.
+  function uniq() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+  function hoursText(h) { var n = +h || 1; return (n === 1 ? "1 hour" : n + " hours") + (h ? "" : " (default)"); }
   function pick(card) { var o = {}; FIELDS.forEach(function (f) { o[f] = card[f]; }); o.override = !!card.override; return o; }
   function onOff(b) { return b ? "on" : "off"; }
 
@@ -101,8 +107,8 @@
   }
   function load() {
     try {
-      var raw = window.localStorage.getItem(STORE_KEY);
-      if (!raw && !IN_DEMO) {
+      var raw = TEAM ? JSON.stringify(teamState()) : window.localStorage.getItem(STORE_KEY);
+      if (!raw && !IN_DEMO && !TEAM) {
         var old = window.localStorage.getItem(OLD_KEY);
         if (old) { var o = JSON.parse(old); if (o && o.v === 2) raw = JSON.stringify(fromOldSave(o)); }
       }
@@ -136,7 +142,21 @@
     } catch (e) { /* storage blocked: run from memory */ }
     return freshState();
   }
-  function save() { try { window.localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ } }
+  function save() {
+    if (TEAM) { TEAM.save(state); return; }
+    try { window.localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+  }
+  // The shared board from team.js, with this device's own recording state.
+  function teamState() {
+    var s = TEAM.rawState();
+    if (!s.rec) {
+      var max = 0;
+      Object.keys(s.meetings || {}).forEach(function (k) { max = Math.max(max, +k); });
+      s.cards.forEach(function (c) { max = Math.max(max, c.meeting || 0); });
+      s.rec = idleRec(max + 1);
+    }
+    return s;
+  }
 
   /* Time: the real date and time on this laptop. "Next day" in the Viewing as
      menu adds 24 hours on top (state.skip, in minutes), to try the reminder
@@ -188,7 +208,7 @@
   function avatar(id, size) {
     var m = member(id);
     if (!m) return "";
-    return '<span class="avatar ' + (size || "") + '" style="background:' + m.colour + '" aria-hidden="true">' + esc(m.id) + "</span>";
+    return '<span class="avatar ' + (size || "") + '" style="background:' + m.colour + '" aria-hidden="true">' + esc(m.initials || m.id) + "</span>";
   }
   function owner(id, size) {
     return '<span class="owner ' + (size || "") + '">' + avatar(id, size) + '<span class="owner-name">' + esc(mname(id)) + "</span></span>";
@@ -217,6 +237,7 @@
       : '<a class="btn btn-primary" href="#/record">' + I.mic(18) + "Record transcript</a>";
     var me = state.viewer;
     var menu = "";
+    if (TEAM) return teamTopbar(r, n, recBtn);
     if (ui.menu) {
       menu = '<div class="menu" role="menu"><div class="menu-label">Viewing as</div>' +
         D.members.map(function (m) {
@@ -244,6 +265,104 @@
       '<span class="viewer-text"><small>Viewing as</small><b>' + esc(mname(me)) + "</b></span>" + I.chev + "</button>" + menu + "</div>" +
       "</header>" +
       (IN_DEMO ? '<div class="demo-bar" role="note"><b>You are in the demo.</b> A scripted example, the same for every tester. Nothing here touches your real board. <button class="linkish" data-act="space-real">Back to the real board</button></div>' : "");
+  }
+
+  // The real board's top bar: your account instead of "Viewing as".
+  function teamTopbar(r, n, recBtn) {
+    var me = state.viewer, b = TEAM.board;
+    var menu = !ui.menu ? "" : '<div class="menu" role="menu"><div class="menu-label">Signed in as ' + esc(TEAM.me.email) + "</div>" +
+      '<button role="menuitem" data-act="go" data-id="#/settings">Calendar and notifications</button>' +
+      '<button role="menuitem" data-act="copy-code">Board code: <b class="code">' + esc(b.code) + "</b> (copy)</button>" +
+      '<button role="menuitem" data-act="switch-board">Switch board</button>' +
+      '<hr><div class="menu-label">Now: ' + esc(fmtStamp(now())) + (state.skip ? " (" + state.skip / DAY + (state.skip === DAY ? " day" : " days") + " skipped)" : "") + "</div>" +
+      (state.cards.some(function (c) { return c.status === "draft"; }) ? '<button class="menu-reset" role="menuitem" data-act="next-day">Next day (skip 24 hours)</button>' : "") +
+      (state.skip ? '<button class="menu-reset" role="menuitem" data-act="clear-skip">Back to today</button>' : "") +
+      '<hr><button role="menuitem" data-act="sign-out">Sign out</button></div>';
+    var spaceBtn = X ? '<button class="btn btn-sm btn-ghost space-btn" data-act="space-demo" title="The scripted example, kept apart from this board">View demo</button>' : "";
+    var cur = function (names) { return names.indexOf(r.name) >= 0 ? ' aria-current="page"' : ""; };
+    return '<header class="topbar">' +
+      '<a class="brand" href="#/board"><span class="brand-mark">' + I.mark + '</span><span><div class="brand-name">' + esc(APP) + '</div><div class="brand-team">' + esc(b.name) + "</div></span></a>" +
+      '<nav class="nav" aria-label="Main">' +
+      '<a href="#/board"' + cur(["board", "card", "new"]) + ">Board</a>" +
+      '<a href="#/cards"' + cur(["cards"]) + ">Your cards" + (n ? ' <span class="badge" aria-label="' + n + ' waiting">' + n + "</span>" : "") +
+      (TEAM.load && TEAM.load.me && TEAM.load.me.busy ? ' <span class="dot-busy" title="Busier than usual this week"></span>' : "") + "</a>" +
+      (TEAM.isLeader ? '<a href="#/team"' + cur(["team"]) + ">Team workload</a>" : "") +
+      '<a href="#/history"' + cur(["history"]) + ">Change history</a>" +
+      '<a href="#/settings"' + cur(["settings"]) + ">Settings</a>" +
+      "</nav>" +
+      '<div class="spacer"></div>' + spaceBtn + recBtn +
+      '<div class="viewer"><button class="viewer-btn" aria-haspopup="menu" aria-expanded="' + ui.menu + '" data-act="menu">' + avatar(me) +
+      '<span class="viewer-text"><small>Signed in</small><b>' + esc(mname(me)) + "</b></span>" + I.chev + "</button>" + menu + "</div>" +
+      "</header>";
+  }
+
+  /* ---------------- workload (team.js and server.py) ---------------- */
+  function myOpenCards() {
+    return state.cards.filter(function (c) { return c.owner === state.viewer && (c.status === "confirmed" || c.status === "draft") && c.stage !== "done"; });
+  }
+  // A white panel at the top of Your cards. It stays while the week is busy.
+  function workloadPanel() {
+    if (!TEAM) return "";
+    var L = TEAM.load;
+    if (!L || !L.me) {
+      return '<section class="panel workload"><p class="muted">' + (TEAM.loadErr ? esc(TEAM.loadErr) : "Working out how full this week is…") + "</p></section>";
+    }
+    var m = L.me;
+    var parts = (m.calendar ? m.calHours + "h from your calendar, " : "") + m.taskHours + "h from " + (m.cards === 1 ? "1 open card" : m.cards + " open cards");
+    var calNote = m.calendar === null ? '<p class="fine">Your calendar is not linked, so only your cards are counted. <a href="#/settings">Link your calendar</a></p>'
+      : m.calendar === false ? '<p class="fine">Your calendar could not be read just now, so only your cards are counted. <a href="#/settings">Check the link</a></p>' : "";
+    if (!m.busy) {
+      var light = L.members > 1 && m.ratio <= 0.7;
+      var needs = state.cards.filter(function (c) { return c.status === "needs-owner"; }).length;
+      return '<section class="panel workload calm" aria-label="Your week"><div class="wl-head"><span class="ic">' + I.check(20) + "</span><div>" +
+        "<h2>" + (light ? "Your week looks lighter than most" : "Your week looks manageable") + "</h2>" +
+        "<p>About " + m.hours + " hours this week (" + parts + ")" + (L.members > 1 ? ", against a team average of " + L.avg + "." : ".") + "</p>" +
+        (light && needs ? '<p>If you have room, <a href="#/board">' + (needs === 1 ? "a card needs" : needs + " cards need") + " an owner</a>.</p>" : "") +
+        calNote + "</div></div></section>";
+    }
+    var pct = Math.round((m.ratio - 1) * 100);
+    var sugg = L.suggest || [];
+    if (!ui.handTo || !sugg.some(function (s) { return s.id === ui.handTo; })) ui.handTo = sugg.length ? sugg[0].id : null;
+    var people = sugg.map(function (s, i) {
+      var on = s.id === ui.handTo;
+      return '<li><button class="wl-person' + (on ? " on" : "") + '" data-act="hand-to" data-id="' + esc(s.id) + '" aria-pressed="' + on + '">' +
+        '<span class="wl-rank">' + (i + 1) + "</span>" + avatar(s.id, "sm") + '<span class="wl-who"><b>' + esc(s.name) + "</b><span>" + esc(s.reason) + "</span></span>" +
+        (on ? '<span class="wl-chosen">' + I.check(16) + "</span>" : "") + "</button></li>";
+    }).join("");
+    var mine = myOpenCards();
+    var cards = !ui.handTo ? "" : mine.length ? mine.map(function (c) {
+      return '<li class="wl-card"><div><b>' + esc(c.title) + '</b><span class="muted">' + esc(hoursText(c.hours)) + " · " + esc(dueText(c.due)) + "</span></div>" +
+        '<button class="btn btn-sm" data-act="handoff" data-id="' + esc(c.id) + '" data-to="' + esc(ui.handTo) + '">Hand to ' + esc(mname(ui.handTo).split(" ")[0]) + "</button></li>";
+    }).join("") : '<li class="muted">You have no open cards to hand off. It is your calendar that is full this week, so it may be worth asking whether a meeting can move.</li>';
+    return '<section class="panel workload busy" role="status" aria-label="Your week"><div class="wl-head"><span class="ic">' + I.bell + "</span><div>" +
+      "<h2>You're busier than usual this week — consider handing off a task.</h2>" +
+      "<p>About " + m.hours + " hours (" + parts + "), around " + pct + "% more than the team average of " + L.avg + ". This stays here until your week evens out.</p>" + calNote + "</div></div>" +
+      (sugg.length ? '<div class="wl-cols"><div><div class="section-label">Who could take something</div><ol class="wl-people">' + people + "</ol></div>" +
+        '<div><div class="section-label">Your open cards</div><ul class="wl-cards">' + cards + "</ul>" +
+        '<p class="fine">They are asked to confirm it first, as with any card given to someone.</p></div></div>' : "") + "</section>";
+  }
+  function handOff(c, to) {
+    if (!c || !member(to) || c.owner !== state.viewer || to === state.viewer) return;
+    var at = tick(), me = state.viewer;
+    c.owner = to; c.draftOwner = to; c.status = "draft"; c.waiting = false; c.draftedAt = at; c.assignedBy = me;
+    c.history.push(hist(at, "Handed off to " + mname(to) + " by " + mname(me) + " (busy week), to confirm", me, "Workload suggestion"));
+    save(); render();
+    toast("Handed to " + esc(mname(to)) + ": " + esc(c.title) + ". They are asked to confirm it.");
+  }
+  // Only the board's leader sees the ranking (server.py sends it only to them).
+  function teamScreen() {
+    var L = TEAM && TEAM.load;
+    var head = '<div class="page-head"><div><h1>Team workload</h1><p class="sub">This week, busiest first. Only you see this, as the board\'s leader.</p></div></div>';
+    if (!TEAM || !TEAM.isLeader) return '<div class="page-head"><div><h1>Team workload</h1></div></div><div class="panel empty"><h2>Only the board\'s leader sees this</h2></div>';
+    if (!L || !L.ranking) return head + '<div class="panel workload"><p class="muted">Working it out…</p></div>';
+    var rows = L.ranking.map(function (r) {
+      var state2 = r.busy ? '<span class="chip waiting">Busier than usual</span>' : r.ratio <= 0.7 && L.members > 1 ? '<span class="chip lightc">Room to spare</span>' : '<span class="chip done">About right</span>';
+      return "<tr><td>" + r.rank + '</td><td><span class="who-cell">' + avatar(r.id, "sm") + esc(r.name) + "</span></td>" +
+        "<td>" + (r.calendar ? r.calHours + "h" : r.calendar === false ? '<span class="muted">could not read</span>' : '<span class="muted">not linked</span>') + "</td>" +
+        "<td>" + r.taskHours + "h (" + r.cards + ")</td><td><b>" + r.hours + "h</b></td><td>" + Math.round(r.ratio * 100) + "%</td><td>" + state2 + "</td></tr>";
+    }).join("");
+    return head + '<div class="panel table-wrap"><table class="history wl-table"><thead><tr><th>Rank</th><th>Member</th><th>Calendar</th><th>Cards</th><th>Total</th><th>Of average</th><th></th></tr></thead><tbody>' + rows + "</tbody></table></div>" +
+      '<p class="fine">Total = work-looking calendar events this week (meals, gym and all-day events left out, overlaps counted once) + estimated hours of open cards (1 hour if no estimate). Team average: ' + L.avg + "h. Busier than usual = " + Math.round((L.threshold - 1) * 100) + "% or more above average.</p>";
   }
 
   /* ---------------- private reminder (decision Q12) ---------------- */
@@ -697,7 +816,7 @@
       var quote = (d.lines || []).map(function (id) { return byId[id]; }).filter(Boolean)
         .map(function (l) { return { who: l.who, name: l.name, time: l.time, text: l.text }; });
       var c = {
-        id: "L" + n + "-" + (k + 1), title: d.title, desc: d.desc, due: d.due, priority: d.priority, stage: "todo",
+        id: "L" + n + "-" + (k + 1) + (TEAM ? "-" + uniq() : ""), title: d.title, desc: d.desc, due: d.due, priority: d.priority, stage: "todo",
         owner: d.owner, draftOwner: d.owner, meeting: n, fromMeeting: true, status: d.owner ? "draft" : "needs-owner",
         producesWork: !!d.producesWork, checkWhenDone: !!d.producesWork, evidence: [], draftedAt: at,
         suggested: { priority: d.priority, reason: d.reason, check: !!d.producesWork }, quote: quote
@@ -776,7 +895,7 @@
       "</p></div></div>";
     if (!list.length) {
       var anyMeeting = state.rec.status === "done";
-      return head + '<div class="panel empty"><div class="ic">' + (anyMeeting ? I.check(28) : I.inbox) + "</div>" +
+      return head + workloadPanel() + '<div class="panel empty"><div class="ic">' + (anyMeeting ? I.check(28) : I.inbox) + "</div>" +
         (anyMeeting
           ? "<h2>You're all caught up</h2><p>Nothing from the last meeting is waiting for you. Your confirmed cards are on the board.</p><a class=\"btn btn-primary\" href=\"#/board\">Go to the board</a>"
           : "<h2>No cards waiting for you</h2><p>When a meeting is recorded, the cards assigned to you show up here for you to confirm.</p><a class=\"btn btn-primary\" href=\"#/record\">" + I.mic(18) + "Record transcript</a>") +
@@ -784,7 +903,7 @@
     }
     var editIdx = -1;
     list.forEach(function (c, i) { if (ui.editing === c.id) editIdx = i; });
-    return head + reminder("cards") + '<div class="confirm-grid">' + list.map(function (c, i) {
+    return head + workloadPanel() + reminder("cards") + '<div class="confirm-grid">' + list.map(function (c, i) {
       // Cards in a row share a height so the buttons line up, unless the row holds an open editor.
       var partnerEditing = editIdx >= 0 && editIdx !== i && Math.floor(editIdx / 2) === Math.floor(i / 2);
       return ui.editing === c.id ? draftEditor(c) : confirmCard(c, partnerEditing);
@@ -823,6 +942,7 @@
       '<div class="field"><label for="f-pri">Priority</label><select id="f-pri" name="priority">' + PRIORITIES.map(function (p) {
         return "<option" + (p === c.priority ? " selected" : "") + ">" + p + "</option>";
       }).join("") + "</select>" + (c.suggested ? '<div class="help">Suggested ' + esc(c.suggested.priority) + ": " + esc(c.suggested.reason) + "</div>" : "") + "</div></div>" +
+      '<div class="field"><label for="f-hours">Estimated hours</label><input id="f-hours" name="hours" type="number" min="0.25" max="200" step="0.25" inputmode="decimal" placeholder="1" value="' + esc(c.hours || "") + '"><div class="help">Used for the team\'s workload. Left empty, it counts as 1 hour.</div></div>' +
       (opts && opts.stage ? '<div class="field"><label for="f-stage">Stage</label><select id="f-stage" name="stage">' + stageOpts.map(function (s) {
         return '<option value="' + s + '"' + (s === c.stage ? " selected" : "") + ">" + STAGES[s] + "</option>";
       }).join("") + "</select>" + (c.stage !== "done" ? '<div class="help">To finish a card, use Mark done on the card.</div>' : "") + "</div>" : "") +
@@ -851,7 +971,7 @@
   }
   function newCardScreen() {
     var me = state.viewer;
-    var blank = { title: "", desc: "", due: "", priority: "Medium", stage: "todo", checkWhenDone: false, producesWork: false, suggested: null };
+    var blank = { title: "", desc: "", due: "", priority: "Medium", stage: "todo", checkWhenDone: false, producesWork: false, suggested: null, hours: null };
     var opts = D.members.map(function (m) {
       return '<option value="' + m.id + '"' + (m.id === me ? " selected" : "") + ">" + esc(m.name) + (m.id === me ? " (you)" : "") + "</option>";
     }).join("") + '<option value="">Nobody yet (Needs an owner)</option>';
@@ -869,7 +989,7 @@
     var at = tick(), me = state.viewer;
     state.nextHand = (state.nextHand || 0) + 1;
     var c = {
-      id: "H" + state.nextHand, title: vals.title, desc: vals.desc || "", due: vals.due || null, priority: vals.priority || "Medium",
+      id: TEAM ? "H" + uniq() : "H" + state.nextHand, hours: vals.hours ? Math.max(0.25, +vals.hours) : null, title: vals.title, desc: vals.desc || "", due: vals.due || null, priority: vals.priority || "Medium",
       stage: vals.stage === "doing" ? "doing" : "todo", owner: ownerId || null, draftOwner: ownerId || null,
       meeting: null, fromMeeting: false, addedBy: me, addedAt: at,
       status: !ownerId ? "needs-owner" : ownerId === me ? "confirmed" : "draft",
@@ -974,6 +1094,7 @@
       '<div class="side-row"><div class="k">Priority</div><div class="v">' + pchip(c.priority) + sugg + "</div></div>" +
       '<div class="side-row"><div class="k">Due</div><div class="v"><b>' + esc(fmtDate(c.due)) + "</b></div></div>" +
       '<div class="side-row"><div class="k">Stage</div><div class="v">' + stage + "</div></div>" +
+      (TEAM ? '<div class="side-row"><div class="k">Estimate</div><div class="v">' + esc(hoursText(c.hours)) + "</div></div>" : "") +
       checkRow +
       '<div class="side-row"><div class="k">From</div><div class="v">' + esc(fromLong(c)) + "</div></div>" +
       "</aside></div>";
@@ -985,6 +1106,7 @@
     if (prev.priority !== next.priority) out.push("priority " + prev.priority + " → " + next.priority);
     if (prev.stage !== next.stage) out.push(STAGES[prev.stage] + " → " + STAGES[next.stage]);
     if (FLAG_RULE && !!prev.checkWhenDone !== !!next.checkWhenDone) out.push("check when done " + onOff(prev.checkWhenDone) + " → " + onOff(next.checkWhenDone));
+    if ((prev.hours || null) !== (next.hours || null)) out.push("estimate " + hoursText(prev.hours) + " → " + hoursText(next.hours));
     if (prev.desc !== next.desc) out.push("description changed");
     return out.join(", ");
   }
@@ -1068,7 +1190,7 @@
   /* ---------------- actions ---------------- */
   function readForm(form) {
     var o = {};
-    ["title", "due", "priority", "stage", "desc"].forEach(function (k) {
+    ["title", "due", "priority", "stage", "desc", "hours"].forEach(function (k) {
       var el = form.elements[k];
       if (el) o[k] = k === "title" || k === "desc" ? el.value.trim() : el.value;
     });
@@ -1080,6 +1202,7 @@
     FIELDS.forEach(function (f) {
       if (vals[f] === undefined) return;
       if (f === "due") c.due = vals.due || null; // an empty date means no due date
+      else if (f === "hours") c.hours = vals.hours ? Math.max(0.25, +vals.hours) : null; // empty: counts as 1 hour
       else if (f === "checkWhenDone") c.checkWhenDone = !!vals.checkWhenDone;
       else if (f === "desc" || vals[f] !== "") c[f] = vals[f];
     });
@@ -1214,6 +1337,16 @@
     var act = t.getAttribute("data-act"), id = t.getAttribute("data-id");
     var c = id ? cardById(id) : null;
     switch (act) {
+      case "hand-to": ui.handTo = id; render(); restoreFocus('[data-act="hand-to"][data-id="' + id + '"]'); break;
+      case "handoff": handOff(c, t.getAttribute("data-to")); break;
+      case "go": ui.menu = false; go(id); break;
+      case "switch-board": ui.menu = false; if (TEAM) TEAM.home(); break;
+      case "sign-out": ui.menu = false; if (TEAM) TEAM.signOut(); break;
+      case "copy-code":
+        ui.menu = false; render();
+        var code = TEAM.board.code;
+        (navigator.clipboard ? navigator.clipboard.writeText(code) : Promise.reject()).then(function () { toast("Copied the board code " + esc(code)); }, function () { toast("The board code is " + esc(code)); });
+        break;
       case "menu": ui.menu = !ui.menu; render(); if (ui.menu) restoreFocus('.menu button[aria-checked="true"]'); break;
       case "viewer":
         state.viewer = id; ui.menu = false; ui.editing = null; save();
@@ -1498,10 +1631,12 @@
       case "card": body = cardScreen(r.id, r.sub); break;
       case "new": body = newCardScreen(); break;
       case "history": body = historyScreen(); break;
+      case "team": body = teamScreen(); break;
+      case "settings": body = TEAM ? TEAM.settingsScreen() : boardScreen(); break;
       default: body = boardScreen();
     }
     document.getElementById("app").innerHTML = topbar(r) + "<main>" + body + "</main>" + dialog();
-    var titles = { record: "Record transcript", upload: "Upload a transcript", cards: "Your cards", card: ui.screen || "Card", board: "Board", history: "Change history", "new": "New card" };
+    var titles = { record: "Record transcript", upload: "Upload a transcript", cards: "Your cards", card: ui.screen || "Card", board: "Board", history: "Change history", "new": "New card", team: "Team workload", settings: "Settings" };
     document.title = (titles[r.name] || "Board") + " · " + APP;
     // Highlight a just-confirmed card once the board shows it, then let it go.
     if (ui.flash && Date.now() - ui.flashAt > 15000) ui.flash = null;
@@ -1518,6 +1653,7 @@
   }
 
   window.addEventListener("hashchange", function () {
+    if (!state) return; // still on sign in or the home page
     ui.menu = false; ui.editing = null; ui.uploadErr = ""; ui.evidenceErr = ""; ui.newErr = ""; ui.evFile = null; ui.addMore = null;
     if (route().name !== "upload") ui.uploadText = null;
     var hadFocus = document.activeElement && document.activeElement !== document.body;
@@ -1525,9 +1661,30 @@
     if (hadFocus && !document.querySelector(".dialog")) focusTitle();
   });
 
-  document.title = APP;
-  state = load();
-  save();
-  render();
-  checkHealth();
+  // Something is being typed or chosen: a change from someone else waits.
+  function busyTyping() {
+    var a = document.activeElement;
+    return !!(ui.editing || ui.dialog || ui.menu || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest("main")));
+  }
+  function boot() {
+    TEAM = window.TEAM || null;
+    if (TEAM) {
+      TEAM.attach({
+        setRemote: function (r) {
+          state.cards = r.cards; state.meetings = r.meetings || {}; state.nextHand = r.nextHand || 0;
+          if (ui.editing && !cardById(ui.editing)) ui.editing = null;
+          if (!busyTyping()) renderKeepScroll();
+        },
+        onLoad: function () { if (["cards", "team", "board", "card"].indexOf(route().name) >= 0 && !busyTyping()) renderKeepScroll(); },
+        render: function () { renderKeepScroll(); },
+        toast: function (h) { toast(h); }
+      });
+    }
+    document.title = APP;
+    state = load();
+    save();
+    render();
+    checkHealth();
+  }
+  if (window.TeamGate) window.TeamGate.ready(boot); else boot();
 })();

@@ -2,13 +2,14 @@
 
 The hi-fi prototype from a university HCI group design project: a meeting is recorded or a transcript is uploaded, cards are drafted for whoever said they would do something, and each owner confirms their own cards on a shared Kanban board. It was built with AI, following the design decisions the group made.
 
-A working web app for the Concept 1 hi-fi. The product is called Consilium; it was called Meeting Kanban during the build. It runs on a laptop in a browser. No accounts, and no installs beyond Python.
+A working web app for the Concept 1 hi-fi. The product is called Consilium; it was called Meeting Kanban during the build. It runs in a browser, on a laptop or online, and installs on a phone as an app. People sign in, make or join a team board with a code, and the board notices when someone's week is much fuller than the team's (see **Team boards** below).
 
 ## Run it
 
 From this folder:
 
 ```
+pip install -r requirements.txt     (once: for phone notifications)
 python3 server.py
 ```
 
@@ -24,6 +25,50 @@ ANTHROPIC_API_KEY=sk-ant-...
 then start `server.py` again. `.env` is in `.gitignore`, so the keys are never committed. An hour of meeting costs about 50 cents of AssemblyAI (the live transcript plus the final pass) and a few pence of Claude.
 
 **Just the demo:** double-click `index.html` and press **View demo**. Live recording needs `server.py`, but the demo works straight from the file.
+
+## Team boards, busyness and phone notifications
+
+Added 4 Dec 2026, on the branch `team-workload`.
+
+- **Accounts.** Sign in with email and password. The home page lists your boards. **Make a board** (you become its leader) or **Join a board** with its 6-letter code. Everyone on a board sees the same cards; changes appear on the others' screens within a few seconds.
+- **Calendar link.** In **Settings**, paste your calendar's secret iCal (.ics) link (the page says where to find it in Google, Outlook and Apple). Only your total hours are used; nobody else sees your events or the link.
+- **Busyness.** For this week (Monday to Sunday): hours of calendar events that look like work (meals, gym, all-day and "free" events are left out; overlaps count once) plus the estimated hours of your open cards (each card has an "Estimated hours" field; empty counts as 1 hour). Your score is your hours divided by the team average.
+- **The gentle nudge.** At 30% or more above average, a white panel at the top of **Your cards** says "You're busier than usual this week — consider handing off a task." It stays until your week evens out. It lists who could take something, lightest week first, each with a one-line reason; choose one and press **Hand to …** on a card. They confirm it on their Your cards, as with any card given to someone, and it is recorded in **Change history**. Scores update straight away. People with a light week get a calm note pointing to cards that need an owner.
+- **Leader only.** The board's leader also has **Team workload**: everyone ranked, busiest first, with the numbers. The server sends the ranking only to the leader.
+- **Phone notifications.** Open the app's online address on your phone, add it to your Home Screen (iPhone: Share → Add to Home Screen, then open it from there), then **Settings → Turn on notifications**. You get one quiet notification a week at most when you are much busier than usual, and one when someone hands you a card. **Send a test notification** checks it works.
+
+To try it without real calendars, Settings has five sample calendars (Alex is very busy, Jordan is quiet). They repeat every week, so they always have events.
+
+The numbers to tune are at the top of `team.py`: `BUSY_RATIO` (1.3 = 30%), `DEFAULT_CARD_HOURS`, and `NOT_WORK` (words in an event title that mean it is not work).
+
+### Where things are kept
+
+On a laptop with no settings, accounts and boards are kept in `data/store.json` (never served, never committed). Online, they go in Supabase: one table, made by `supabase/schema.sql`. Only `server.py` talks to it, using the secret key; the browser never sees the database.
+
+### Put it online (about 20 minutes, free)
+
+Phone notifications and installing on a phone need the app online over https.
+
+**1. Supabase (the storage)**
+1. Go to <https://supabase.com>, sign in with GitHub, press **New project** (any name, any database password, region London). Wait a minute for it to start.
+2. Open **SQL Editor** → **New query**, paste everything in `supabase/schema.sql`, press **Run**.
+3. Open **Project Settings** → **API Keys** (or **API**). Copy the **Project URL** and the **secret** key (`sb_secret_…`, or the older `service_role` key). Keep the secret key private.
+
+**2. Render (the server)**
+1. Go to <https://render.com>, sign in with GitHub, press **New** → **Web Service**, and pick `test-transcript-tool`.
+2. Branch: `team-workload`. Runtime: Python. Build command: `pip install -r requirements.txt`. Start command: `python server.py`. Instance type: Free.
+3. Under **Environment Variables** add `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` (from step 1), and, for recording meetings, `ASSEMBLYAI_API_KEY` and `ANTHROPIC_API_KEY`.
+4. Press **Create Web Service**. After a few minutes it shows your address, like `https://consilium-xxxx.onrender.com`. Open it, create an account and make a board.
+
+The free plan sleeps after 15 minutes without visits, and the first visit after that takes about 30 seconds. Before a demo or user test, open it a minute early. Busy-week notifications are checked whenever someone opens the board, and every 30 minutes while the server is awake.
+
+### Run the checks
+
+```
+pip install -r requirements.txt
+python3 tests/test_team.py     # 37 checks: accounts, boards, calendars, busyness, privacy, notifications
+python3 tests/test_ui.py       # the screens in Chrome, desktop and phone size (needs: pip install playwright)
+```
 
 ## The real board and the demo
 

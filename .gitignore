@@ -1,2 +1,10 @@
 # The API key file for server.py. Never commit it.
 .env
+
+# Accounts and boards when running without Supabase
+data/
+
+# Screenshots from tests/test_ui.py
+tests/shots/
+
+__pycache__/

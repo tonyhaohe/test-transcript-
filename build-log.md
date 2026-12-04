@@ -180,3 +180,13 @@ Design choices made while building, each tied to a decision:
 
 **Checked in a browser.** Empty real board; opening the demo and playing its meeting; cards added in one board not showing in the other; the app with `demo.js` missing (no button, no errors, even when it was last on the demo); moving over an old mixed save; and every earlier test (add card, assign owner, versions, real times, drag and drop, live recording against the stand-in AssemblyAI) on the right board.
 
+
+## 4 Dec 2026, night: team boards, busyness and phone notifications
+
+**Asked for.** Accounts; a home page to make boards and join them by code; a calendar link per person; a busyness score (booked hours divided by the team average), with the ranking for the leader only; a gentle, lasting note on Your cards at 30% above average; who to hand off to, lightest first, with a reason each; one-click hand-off that updates scores live and is recorded in Change history; an installable phone app with gentle notifications.
+
+**What came out.** `team.py` (server: accounts, boards, codes, merging changes, reading .ics calendars including repeats, busyness, Web Push), `team.js` (sign in, home page, settings, keeping the board in step), changes in `app.js` (workload panel, hand-off, Team workload page for the leader, an Estimated hours field), `sw.js` and `manifest.webmanifest` (phone app and notifications), sample calendars in `samples/`, `supabase/schema.sql`, `render.yaml`.
+
+**Decisions made on the way.** Supabase is used only as storage, through the server, rather than for sign-in too. This keeps the database key, everyone's calendar links and the ranking on the server, and let everything be tested end to end before going online. Busyness is kept simple for now (calendar work hours + card hours); overlap between a card and the calendar block for it is not yet worked out. The busy notification is sent at most once a week per board; there is no repeated nagging.
+
+**Checked.** `tests/test_team.py` (37 checks against the real server, including encrypted notifications delivered to a stand-in phone) and `tests/test_ui.py` (sign up, make a board, link a calendar, add cards, the busy panel, hand-off, Change history, Team workload, the other person confirming on a phone, live update back, the demo). Not checkable from here: Supabase itself and delivery to a real phone, which need the app online.

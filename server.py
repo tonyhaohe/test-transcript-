@@ -34,8 +34,13 @@ import urllib.request
 from datetime import date, timedelta
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+import team  # accounts, boards, calendars, busyness and phone notifications
+
 HERE = os.path.dirname(os.path.abspath(__file__))
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8000
+PORT = int(os.environ.get("PORT") or (sys.argv[1] if len(sys.argv) > 1 else 8000))
+# On a host such as Render (which sets PORT), listen on every address; on a laptop, only on this laptop.
+HOST = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
+PUSH_SINK = []  # used only by the tests (TEAM_TEST=1)
 API_URL = os.environ.get("ANTHROPIC_BASE_URL", "https://api.anthropic.com").rstrip("/") + "/v1/messages"
 API_VERSION = "2026-10-21"
 MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
@@ -284,6 +289,8 @@ def draft(body):
 
 
 class Handler(SimpleHTTPRequestHandler):
+    extensions_map = dict(SimpleHTTPRequestHandler.extensions_map, **{".webmanifest": "application/manifest+json", ".ics": "text/calendar", ".js": "text/javascript"})
+
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=HERE, **kw)
 
@@ -302,10 +309,32 @@ class Handler(SimpleHTTPRequestHandler):
     def hidden(self):
         # Never serve hidden files (such as .env with the key) or the server itself.
         path = urllib.parse.unquote(self.path.split("?")[0].split("#")[0]).replace("\\", "/")
-        return any(part.startswith(".") for part in path.split("/")) or path.lower().endswith(".py")
+        # data/ holds accounts and calendar links when Supabase is not used.
+        parts = [p for p in path.split("/") if p]
+        return any(part.startswith(".") for part in parts) or path.lower().endswith(".py") or (parts[:1] == ["data"])
+
+    def team(self, method):
+        path, _, query = self.path.partition("?")
+        body = {}
+        if method == "POST":
+            try:
+                n = int(self.headers.get("Content-Length", "0") or 0)
+                body = json.loads(self.rfile.read(min(n, 5_000_000)) or b"{}")
+            except (ValueError, json.JSONDecodeError):
+                return self.send_json(400, {"error": "Bad request."})
+            if not isinstance(body, dict):
+                body = {}
+        else:
+            body = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
+        code, out = team.handle(method, path, self.headers, body)
+        self.send_json(code, out)
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path.startswith("/api/team/"):
+            return self.team("GET")
+        if path == "/__push_sink" and os.environ.get("TEAM_TEST"):
+            return self.send_json(200, {"got": len(PUSH_SINK)})
         if path == "/api/health":
             return self.send_json(200, {"ok": True, "ai": bool(api_key()), "speech": bool(aai_key()), "model": MODEL})
         if path == "/api/stream-token":
@@ -321,6 +350,12 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path, _, query = self.path.partition("?")
+        if path.startswith("/api/team/"):
+            return self.team("POST")
+        if path == "/__push_sink" and os.environ.get("TEAM_TEST"):
+            self.rfile.read(int(self.headers.get("Content-Length", "0") or 0))
+            PUSH_SINK.append(path)
+            return self.send_json(201, {})
         if path == "/api/transcribe":
             n = int(self.headers.get("Content-Length", "0") or 0)
             if n <= 44 or n > MAX_AUDIO:
@@ -347,8 +382,16 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    team.start_background()
     print("Consilium is running: open http://localhost:%d" % PORT)
+    print("Accounts and boards are stored in: " + ("Supabase" if team.STORE_KIND == "supabase" else "data/store.json on this computer (add SUPABASE_URL and SUPABASE_SERVICE_KEY to use Supabase)"))
+    print("Phone notifications: " + ("on" if team.PUSH_OK else "off. Run: pip install -r requirements.txt"))
+    if team.STORE_KIND == "supabase":
+        try:
+            team.STORE.keys("config")
+        except Exception as e:
+            print("!! Could not read the kv table in Supabase (%s). Check SUPABASE_URL and SUPABASE_SERVICE_KEY, and run supabase/schema.sql in its SQL Editor." % e)
     print("Transcription (AssemblyAI): " + ("on" if aai_key() else "off. Add ASSEMBLYAI_API_KEY to the .env file next to server.py, then restart."))
     print("Card drafting (Claude): " + ("on (%s)" % MODEL if api_key() else "off. Add ANTHROPIC_API_KEY to the .env file next to server.py, then restart."))
     print("Press Ctrl+C to stop.")
